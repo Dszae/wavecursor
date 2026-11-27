@@ -1,0 +1,34 @@
+{
+  "name": "wave-cursor",
+  "version": "1.0.0",
+  "description": "A developer cursor: sine-wave trail, spring ring, click ripples, coordinate readout and pixel rulers. One file, no dependencies.",
+  "main": "wave-cursor.js",
+  "browser": "wave-cursor.js",
+  "unpkg": "wave-cursor.js",
+  "jsdelivr": "wave-cursor.js",
+  "files": [
+    "wave-cursor.js"
+  ],
+  "keywords": [
+    "cursor",
+    "custom-cursor",
+    "pointer",
+    "mouse",
+    "canvas",
+    "animation",
+    "trail",
+    "ripple",
+    "developer"
+  ],
+  "license": "MIT",
+  "author": "dsz",
+  "homepage": "https://dszae.github.io/wavecursor/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Dszae/wavecursor.git",
+    "directory": "web"
+  },
+  "bugs": {
+    "url": "https://github.com/Dszae/wavecursor/issues"
+  }
+}

@@ -1,0 +1,946 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WaveCursor Playground</title>
+<meta name="description" content="A developer-flavoured custom cursor: sine-wave trail, spring ring, ripples, coordinate readout and rulers. One file, no dependencies.">
+<meta name="theme-color" content="#0A0F1C">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&family=Martian+Mono:wght@500;700;800&display=swap">
+<style>
+/* Layout: an editor workspace. A sticky status bar reports what the cursor sees; under it a hero on graph paper with a spec sheet, a test bench of trigger panels, a config file with live output, then reference tables. Dark by design: one look, every color set explicitly. */
+:root {
+  --bg: #0A0F1C;
+  --surface: #0F1627;
+  --surface-2: #141D33;
+  --line: #1E2942;
+  --line-strong: #2B3858;
+  --fg: #DDE4F1;
+  --fg-soft: #BCC6D8;
+  --muted: #8592AD;
+  --dim: #5A6784;
+  --accent: #4FE3D6;
+  --accent-2: #5B8CFF;
+  --ink: #04161A;
+  --bad: #FF6B81;
+  --warn: #FFB86B;
+  --ok: #7CFFB2;
+  --grid: rgba(120, 150, 210, .05);
+  --grid-major: rgba(120, 150, 210, .09);
+  --font-display: "Martian Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-code: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px);
+  z-index: 10;
+  background: var(--surface);
+}
+.wrap {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+code { font-family: var(--font-code); font-size: .9em; color: var(--accent); }
+kbd {
+  font-family: var(--font-code);
+  font-size: 12px;
+  color: var(--fg);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+h1, h2, h3 { text-wrap: balance; }
+
+/* ---------- status bar ---------- */
+.statusbar {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 20;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-code);
+  font-size: 12px;
+}
+.statusbar__inner {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 34px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sb-brand { display: inline-flex; align-items: center; gap: 8px; color: var(--fg); font-weight: 600; }
+.sb-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.sb-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.sb-k { color: var(--dim); }
+.sb-v { color: var(--fg); font-variant-numeric: tabular-nums; }
+.sb-state { color: var(--ink); background: var(--accent); padding: 0 7px; border-radius: 3px; font-weight: 600; }
+.sb-num { display: inline-block; min-width: 4ch; text-align: right; }
+.sb-target .sb-v { color: var(--accent); max-width: 30ch; overflow: hidden; text-overflow: ellipsis; }
+.sb-spacer { flex: 1; }
+@media (max-width: 760px) { .hide-sm { display: none; } }
+
+/* ---------- hero ---------- */
+.hero {
+  border-bottom: 1px solid var(--line);
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px),
+    linear-gradient(var(--grid-major) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-major) 1px, transparent 1px);
+  background-size: 16px 16px, 16px 16px, 80px 80px, 80px 80px;
+}
+.hero__inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 48px;
+  align-items: end;
+  padding-block: clamp(56px, 9vw, 112px) clamp(48px, 7vw, 88px);
+}
+@media (max-width: 900px) { .hero__inner { grid-template-columns: minmax(0, 1fr); gap: 36px; } }
+.eyebrow { font-family: var(--font-code); font-size: 12px; color: var(--muted); letter-spacing: .02em; margin: 0 0 20px; }
+h1 {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(42px, 9vw, 104px);
+  line-height: .95;
+  letter-spacing: -.05em;
+  margin: 0;
+}
+h1 .wave { color: var(--accent); }
+.lead { font-size: clamp(17px, 1.6vw, 19px); line-height: 1.55; max-width: 60ch; color: var(--fg-soft); margin: 26px 0 0; }
+.hints {
+  list-style: none;
+  padding: 0;
+  margin: 30px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  font-family: var(--font-code);
+  font-size: 13px;
+  color: var(--muted);
+}
+.spec {
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-family: var(--font-code);
+  font-size: 12.5px;
+  min-width: 0;
+}
+.spec__head { display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--muted); }
+.spec dl { margin: 0; padding: 6px 14px 10px; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 18px; }
+.spec dt { color: var(--dim); }
+.spec dd { margin: 0; color: var(--fg); overflow-wrap: anywhere; }
+
+.notice {
+  margin: 24px 0 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn) 8%, var(--surface));
+  color: var(--fg);
+  max-width: 64ch;
+}
+
+/* ---------- sections ---------- */
+.section { padding-block: clamp(56px, 8vw, 96px) 0; }
+.section__head { display: grid; gap: 8px; margin-bottom: 28px; max-width: 70ch; }
+h2 { font-family: var(--font-display); font-weight: 700; font-size: clamp(23px, 3vw, 30px); letter-spacing: -.035em; line-height: 1.15; margin: 0; }
+.section__head p { margin: 0; color: var(--muted); }
+
+/* ---------- test bench ---------- */
+.bench { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 980px) { .bench { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .bench { grid-template-columns: minmax(0, 1fr); } }
+.zone {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  transition: border-color .2s ease;
+}
+.zone:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.zone__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-code);
+  font-size: 12px;
+}
+.zone__head code { font-size: 12px; }
+.zone__state { color: var(--dim); }
+.zone__body { padding: 16px 14px 18px; display: flex; flex-direction: column; gap: 14px; flex: 1; min-width: 0; }
+.zone__body p { margin: 0; color: var(--fg-soft); }
+.zone__title { font-weight: 600; color: var(--fg); font-size: 15px; margin: 0; }
+.zone--split { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.zone--split > .zone__half { display: flex; flex-direction: column; min-width: 0; }
+.zone--split > .zone__half + .zone__half { border-left: 1px solid var(--line); }
+@media (max-width: 640px) {
+  .zone--split { grid-template-columns: minmax(0, 1fr); }
+  .zone--split > .zone__half + .zone__half { border-left: 0; border-top: 1px solid var(--line); }
+}
+.linklist { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; font-size: 15px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.caption { font-family: var(--font-code); font-size: 12px; color: var(--muted); }
+
+.btn {
+  font-family: var(--font-code);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink);
+  background: var(--accent);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 10px 16px;
+}
+.btn--ghost { background: transparent; color: var(--fg); border-color: var(--line-strong); }
+.btn--small { padding: 7px 12px; font-size: 12px; }
+.btn:disabled { background: var(--surface-2); color: var(--dim); border: 1px dashed var(--line-strong); }
+.level { background: transparent; border: 1px solid currentColor; }
+.level--error { color: var(--bad); }
+.level--warn { color: var(--warn); }
+.level--ok { color: var(--ok); }
+
+pre.code {
+  margin: 0;
+  font-family: var(--font-code);
+  font-size: 12.5px;
+  line-height: 1.7;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  color: var(--fg-soft);
+  tab-size: 2;
+}
+.tok-k { color: var(--accent-2); }
+.tok-s { color: var(--accent); }
+.tok-n { color: var(--warn); }
+.tok-b { color: var(--accent-2); }
+.tok-f { color: var(--fg); }
+.tok-c { color: var(--dim); }
+.tok-p { color: var(--muted); }
+
+.field { display: grid; gap: 6px; font-family: var(--font-code); font-size: 12px; color: var(--muted); }
+.field input, .field textarea {
+  font: 14px/1.5 var(--font-body);
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 9px 11px;
+  width: 100%;
+}
+.field textarea { resize: vertical; min-height: 76px; }
+.field input:focus-visible, .field textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.field input::placeholder, .field textarea::placeholder { color: var(--dim); }
+
+.tile {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  max-width: 100%;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.tile canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.tile__meta {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  font-family: var(--font-code);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.native {
+  border: 1px dashed var(--line-strong);
+  border-radius: 6px;
+  padding: 18px;
+  background: repeating-linear-gradient(135deg, transparent 0 10px, rgba(120, 150, 210, .04) 10px 20px);
+  color: var(--fg-soft);
+}
+
+/* ---------- configure ---------- */
+.config { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .config { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.controls { padding: 18px; display: grid; gap: 24px; }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+legend, .group-label { font-family: var(--font-code); font-size: 12px; color: var(--muted); margin-bottom: 10px; padding: 0; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.swatch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px 7px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  font-family: var(--font-code);
+  font-size: 12px;
+  color: var(--fg-soft);
+}
+.swatch input, .seg input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.swatch:has(input:checked) { border-color: var(--accent); color: var(--fg); background: var(--surface-2); }
+.swatch:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.swatch__chip { width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%); flex: none; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; }
+.seg label { position: relative; }
+.seg span { display: block; padding: 7px 14px; font-family: var(--font-code); font-size: 12.5px; color: var(--muted); border-right: 1px solid var(--line-strong); }
+.seg label:last-child span { border-right: 0; }
+.seg input:checked + span { background: var(--accent); color: var(--ink); font-weight: 600; }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -4px; }
+.sliders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 22px; }
+@media (max-width: 520px) { .sliders { grid-template-columns: minmax(0, 1fr); } }
+.slider { display: grid; gap: 6px; min-width: 0; }
+.slider__top { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.slider output { font-family: var(--font-code); font-size: 12px; color: var(--accent); font-variant-numeric: tabular-nums; }
+input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
+.toggles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 14px; }
+@media (max-width: 560px) { .toggles { grid-template-columns: minmax(0, 1fr); } }
+.toggle { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 8px 6px; border-radius: 6px; }
+.toggle:hover { background: var(--surface-2); }
+.toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.toggle__track { flex: none; width: 30px; height: 18px; margin-top: 2px; border-radius: 9px; background: var(--line-strong); position: relative; transition: background .15s ease; }
+.toggle__track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: transform .15s ease, background .15s ease; }
+.toggle input:checked + .toggle__track { background: color-mix(in srgb, var(--accent) 32%, var(--surface-2)); }
+.toggle input:checked + .toggle__track::after { transform: translateX(12px); background: var(--accent); }
+.toggle input:focus-visible + .toggle__track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.toggle__text { display: grid; gap: 1px; min-width: 0; }
+.toggle__name { font-size: 14px; font-weight: 500; color: var(--fg); }
+.toggle__hint { font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+
+.output__tab { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line); font-family: var(--font-code); font-size: 12px; color: var(--muted); }
+.output__tab b { color: var(--fg); font-weight: 500; }
+.code-out { margin: 0; padding: 12px 0; font-family: var(--font-code); font-size: 12.5px; line-height: 1.75; color: var(--fg-soft); overflow-x: auto; counter-reset: line; }
+.code-out .ln { display: block; position: relative; padding-right: 14px; white-space: pre; }
+.code-out .ln::before { counter-increment: line; content: counter(line); display: inline-block; width: 4ch; margin-right: 14px; text-align: right; color: var(--dim); }
+.code-out .ln.mod { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.code-out .ln.mod::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--accent); }
+.output__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.output__foot .caption { flex: 1; min-width: 12ch; }
+.fallback { width: 100%; min-height: 140px; margin: 0; font: 12px/1.5 var(--font-code); color: var(--fg-soft); background: var(--bg); border: 0; border-top: 1px solid var(--line); padding: 12px 14px; resize: vertical; }
+@media (min-width: 901px) { .output { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 52px); } }
+
+/* ---------- reference ---------- */
+.table-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table.ref { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 480px; }
+.ref th { text-align: left; font-family: var(--font-code); font-weight: 500; font-size: 12px; color: var(--muted); padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.ref td { padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--fg-soft); }
+.ref tr:last-child td { border-bottom: 0; }
+.ref td:first-child { white-space: nowrap; font-family: var(--font-code); font-size: 13px; color: var(--fg); }
+.note { color: var(--muted); font-size: 14px; margin: 14px 0 0; max-width: 72ch; }
+.steps { list-style: none; counter-reset: step; padding: 0; margin: 0 0 40px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 900px) { .steps { grid-template-columns: minmax(0, 1fr); } }
+.steps li { counter-increment: step; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.steps li::before { content: "step " counter(step); font-family: var(--font-code); font-size: 12px; color: var(--accent); }
+.steps h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.steps p { margin: 0; color: var(--fg-soft); }
+.steps .row { justify-content: flex-start; }
+.ref-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 980px) { .ref-grid { grid-template-columns: minmax(0, 1fr); } }
+.ref-grid h3 { font-family: var(--font-code); font-weight: 500; font-size: 13px; color: var(--muted); margin: 0 0 10px; }
+
+footer { margin-top: clamp(56px, 8vw, 96px); border-top: 1px solid var(--line); }
+.footer__inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; padding-block: 22px 32px; font-family: var(--font-code); font-size: 12px; color: var(--dim); }
+</style>
+</head>
+<body>
+
+<header class="statusbar">
+  <div class="wrap statusbar__inner">
+    <span class="sb-brand"><span class="sb-dot" aria-hidden="true"></span>wave-cursor.js</span>
+    <span class="sb-item"><span class="sb-k">state</span><span class="sb-v sb-state" id="sb-state">default</span></span>
+    <span class="sb-item"><span class="sb-k">x</span><span class="sb-v sb-num" id="sb-x">0</span><span class="sb-k">y</span><span class="sb-v sb-num" id="sb-y">0</span></span>
+    <span class="sb-item hide-sm"><span class="sb-k">speed</span><span class="sb-v sb-num" id="sb-speed">0</span><span class="sb-k">px/s</span></span>
+    <span class="sb-item sb-target hide-sm"><span class="sb-k">under</span><span class="sb-v" id="sb-target">none</span></span>
+    <span class="sb-spacer"></span>
+    <span class="sb-item hide-sm"><span class="sb-k">theme</span><span class="sb-v" id="sb-theme">ocean</span></span>
+    <span class="sb-item hide-sm"><span class="sb-k">trail</span><span class="sb-v" id="sb-trail">wave</span></span>
+  </div>
+</header>
+
+<section class="hero" data-cursor-label="hold Shift to measure">
+  <div class="wrap hero__inner">
+    <div>
+      <p class="eyebrow">wave-cursor.js · v1.0 · one file, no dependencies</p>
+      <h1><span class="wave">Wave</span>Cursor</h1>
+      <p class="lead">A pointer with a developer's toolkit built in. It pulls a sine wave behind it, wraps itself around buttons, becomes a caret over text, reports line and column inside code, and measures pixels while you hold Shift.</p>
+      <ul class="hints">
+        <li>Click anywhere for a ripple</li>
+        <li>Hold <kbd>Shift</kbd> to measure</li>
+        <li><kbd>X</kbd> rulers</li>
+        <li><kbd>T</kbd> theme</li>
+        <li><kbd>W</kbd> trail</li>
+        <li><kbd>?</kbd> all shortcuts</li>
+      </ul>
+      <p class="notice" id="touch-note" hidden>WaveCursor needs a mouse or trackpad. On touch screens it switches itself off, so this page only shows the controls and the docs here.</p>
+      <p class="notice" id="load-error" hidden>wave-cursor.js did not load. Keep it in the same folder as this page.</p>
+    </div>
+    <aside class="spec" aria-label="Spec sheet">
+      <div class="spec__head"><span>spec</span><span>wave-cursor.js</span></div>
+      <dl>
+        <dt>size</dt><dd>51 KB, unminified</dd>
+        <dt>deps</dt><dd>0</dd>
+        <dt>states</dt><dd>10: link, snap, caret, field, code, disc, disabled…</dd>
+        <dt>trails</dt><dd>wave · glyphs · comet · none</dd>
+        <dt>themes</dt><dd>ocean · synth · terminal · ember · mono</dd>
+        <dt>input</dt><dd>mouse, trackpad, pen; off on touch</dd>
+        <dt>motion</dt><dd>follows prefers-reduced-motion</dd>
+      </dl>
+    </aside>
+  </div>
+</section>
+
+<section class="section" id="bench">
+  <div class="wrap">
+    <div class="section__head">
+      <h2>Test bench</h2>
+      <p>Each panel puts the cursor into a different state. The selector in a panel's header is what triggers it, and the status bar above names the state you are in.</p>
+    </div>
+
+    <div class="bench">
+      <article class="zone">
+        <header class="zone__head"><code>a[href]</code><span class="zone__state">link</span></header>
+        <div class="zone__body">
+          <p>The ring grows, fills and spins its ticks faster when it lands on a link.</p>
+          <ul class="linklist">
+            <li><a href="#install">Jump to install</a></li>
+            <li><a href="#configure">Open the config</a></li>
+            <li><a href="#shortcuts">See every shortcut</a></li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="zone">
+        <header class="zone__head"><code>button</code><span class="zone__state">snap</span></header>
+        <div class="zone__body">
+          <p>Buttons lean toward the pointer and the ring wraps their exact shape.</p>
+          <div class="row">
+            <button class="btn" type="button" data-toast="$ git push origin main">Deploy</button>
+            <button class="btn btn--ghost" type="button" data-toast="✓ 128 passed, 0 failed">Run tests</button>
+            <button class="btn btn--ghost" type="button" data-toast="reverted to HEAD~1">Revert</button>
+          </div>
+          <span class="caption">data-cursor-color tints it per element:</span>
+          <div class="row">
+            <button class="btn btn--small level level--error" type="button" data-cursor-color="#FF6B81" data-toast="level: error">error</button>
+            <button class="btn btn--small level level--warn" type="button" data-cursor-color="#FFB86B" data-toast="level: warn">warn</button>
+            <button class="btn btn--small level level--ok" type="button" data-cursor-color="#7CFFB2" data-toast="level: ok">ok</button>
+          </div>
+        </div>
+      </article>
+
+      <article class="zone">
+        <header class="zone__head"><code>p, h1–h6, li</code><span class="zone__state">text</span></header>
+        <div class="zone__body">
+          <p class="zone__title">Text caret</p>
+          <p>Hover this paragraph and the ring collapses into a caret that sits on the line under the pointer. Select a few words and the readout counts the characters. Copy them with <kbd>Ctrl</kbd> + <kbd>C</kbd> and the cursor tells you how many went to the clipboard.</p>
+        </div>
+      </article>
+
+      <article class="zone">
+        <header class="zone__head"><code>pre</code><span class="zone__state">code</span></header>
+        <div class="zone__body">
+          <p>Inside code the cursor turns into brackets and the readout shows the line and column under it.</p>
+<pre class="code"><span class="tok-c">// wave-cursor.js sets window.WaveCursor</span>
+<span class="tok-k">const</span> cursor <span class="tok-p">=</span> WaveCursor<span class="tok-p">.</span><span class="tok-f">init</span><span class="tok-p">({</span>
+  theme<span class="tok-p">:</span> <span class="tok-s">'synth'</span><span class="tok-p">,</span>
+  trail<span class="tok-p">:</span> <span class="tok-s">'wave'</span><span class="tok-p">,</span>
+  inspector<span class="tok-p">:</span> <span class="tok-b">true</span><span class="tok-p">,</span>
+<span class="tok-p">});</span>
+
+cursor<span class="tok-p">.</span><span class="tok-f">on</span><span class="tok-p">(</span><span class="tok-s">'state'</span><span class="tok-p">, (</span>state<span class="tok-p">)</span> <span class="tok-k">=&gt;</span> <span class="tok-p">{</span>
+  console<span class="tok-p">.</span><span class="tok-f">log</span><span class="tok-p">(</span><span class="tok-s">'cursor is now'</span><span class="tok-p">,</span> state<span class="tok-p">);</span>
+<span class="tok-p">});</span></pre>
+        </div>
+      </article>
+
+      <article class="zone">
+        <header class="zone__head"><code>input, textarea</code><span class="zone__state">edit</span></header>
+        <div class="zone__body">
+          <p>Inside fields the cursor becomes a caret sized to the field's font.</p>
+          <label class="field" for="f-cmd">command
+            <input id="f-cmd" type="text" placeholder="Try typing sudo" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="field" for="f-notes">notes
+            <textarea id="f-notes" placeholder="Or type rm -rf and watch the cursor" spellcheck="false"></textarea>
+          </label>
+        </div>
+      </article>
+
+      <article class="zone">
+        <header class="zone__head"><code>[data-cursor-text]</code><span class="zone__state">disc</span></header>
+        <div class="zone__body">
+          <p>Give any element a word and the cursor becomes a button that says it.</p>
+          <div class="tile" id="tile" role="button" tabindex="0" aria-pressed="true" aria-label="Pause the waveform" data-cursor-text="Pause" data-magnetic="0.08">
+            <canvas aria-hidden="true"></canvas>
+            <span class="tile__meta" id="tile-meta">waveform · playing</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="zone zone--split">
+        <div class="zone__half">
+          <header class="zone__head"><code>:disabled</code><span class="zone__state">disabled</span></header>
+          <div class="zone__body">
+            <p>Disabled controls get a crossed-out ring in red, so you know before you click.</p>
+            <div class="row">
+              <button class="btn" type="button" disabled>Merge pull request</button>
+              <span class="caption">2 checks failing</span>
+            </div>
+          </div>
+        </div>
+        <div class="zone__half">
+          <header class="zone__head"><code>[data-cursor="native"]</code><span class="zone__state">native</span></header>
+          <div class="zone__body">
+            <div class="native" data-cursor="native">This strip hands the system cursor back. Use it on canvases, games, maps or anything that needs the real pointer.</div>
+          </div>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="configure">
+  <div class="wrap">
+    <div class="section__head">
+      <h2>Configure</h2>
+      <p>Every change applies at once and is saved in this browser. Copy the config when it feels right.</p>
+    </div>
+
+    <div class="config">
+      <div class="panel controls">
+        <fieldset>
+          <legend>theme</legend>
+          <div class="swatches">
+            <label class="swatch"><input type="radio" name="theme" id="theme-ocean" value="ocean"><span class="swatch__chip" style="--a:#4FE3D6;--b:#5B8CFF"></span>Ocean</label>
+            <label class="swatch"><input type="radio" name="theme" id="theme-synth" value="synth"><span class="swatch__chip" style="--a:#FF5FD2;--b:#FFB454"></span>Synthwave</label>
+            <label class="swatch"><input type="radio" name="theme" id="theme-terminal" value="terminal"><span class="swatch__chip" style="--a:#5CFF9D;--b:#C9FF5C"></span>Terminal</label>
+            <label class="swatch"><input type="radio" name="theme" id="theme-ember" value="ember"><span class="swatch__chip" style="--a:#FFA24C;--b:#FF5A6E"></span>Ember</label>
+            <label class="swatch"><input type="radio" name="theme" id="theme-mono" value="mono"><span class="swatch__chip" style="--a:#EEF2F8;--b:#8E9AB0"></span>Mono</label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>trail</legend>
+          <div class="seg">
+            <label><input type="radio" name="trail" id="trail-wave" value="wave"><span>wave</span></label>
+            <label><input type="radio" name="trail" id="trail-glyphs" value="glyphs"><span>glyphs</span></label>
+            <label><input type="radio" name="trail" id="trail-comet" value="comet"><span>comet</span></label>
+            <label><input type="radio" name="trail" id="trail-none" value="none"><span>none</span></label>
+          </div>
+        </fieldset>
+
+        <div class="sliders">
+          <div class="slider">
+            <div class="slider__top"><label for="trailLength">Trail length</label><output id="trailLength-out" for="trailLength">36 pts</output></div>
+            <input type="range" id="trailLength" min="8" max="80" step="1" value="36">
+          </div>
+          <div class="slider">
+            <div class="slider__top"><label for="waveAmplitude">Wave height</label><output id="waveAmplitude-out" for="waveAmplitude">1.00×</output></div>
+            <input type="range" id="waveAmplitude" min="0" max="2" step="0.05" value="1">
+          </div>
+          <div class="slider">
+            <div class="slider__top"><label for="smoothing">Ring follow</label><output id="smoothing-out" for="smoothing">0.20</output></div>
+            <input type="range" id="smoothing" min="0.06" max="0.6" step="0.01" value="0.2">
+          </div>
+          <div class="slider">
+            <div class="slider__top"><label for="ringSize">Ring size</label><output id="ringSize-out" for="ringSize">18 px</output></div>
+            <input type="range" id="ringSize" min="10" max="30" step="1" value="18">
+          </div>
+        </div>
+
+        <fieldset>
+          <legend>features</legend>
+          <div class="toggles">
+            <label class="toggle" for="opt-hud"><input type="checkbox" id="opt-hud" data-opt="hud"><span class="toggle__track" aria-hidden="true"></span><span class="toggle__text"><span class="toggle__name">Readout</span><span class="toggle__hint">Coordinates, line and column, selection size</span></span></label>
+            <label class="toggle" for="opt-inspector"><input type="checkbox" id="opt-inspector" data-opt="inspector"><span class="toggle__track" aria-hidden="true"></span><span class="toggle__text"><span class="toggle__name">Inspector</span><span class="toggle__hint">Outline and name the element under the pointer</span></span></label>
+            <label class="toggle" for="opt-crosshair"><input type="checkbox" id="opt-crosshair" data-opt="crosshair"><span class="toggle__track" aria-hidden="true"></span><span class="toggle__text"><span class="toggle__name">Rulers</span><span class="toggle__hint">Full-screen crosshair with pixel rulers</span></span></label>
+            <label class="toggle" for="opt-keystrokes"><input type="checkbox" id="opt-keystrokes" data-opt="keystrokes"><span class="toggle__track" aria-hidden="true"></span><span class="toggle__text"><span class="toggle__name">Keystrokes</span><span class="toggle__hint">Echo shortcuts like Ctrl + K, for recordings</span></span></label>
+            <label class="toggle" for="opt-snap"><input type="checkbox" id="opt-snap" data-opt="snap"><span class="toggle__track" aria-hidden="true"></span><span class="toggle__text"><span class="toggle__name">Snap to buttons</span><span class="toggle__hint">The ring wraps the button's shape</span></span></label>
+            <label class="toggle" for="opt-magnetic"><input type="checkbox" id="opt-magnetic" data-opt="magnetic"><span class="toggle__track" aria-hidden="true"></span><span class="toggle__text"><span class="toggle__name">Magnetic buttons</span><span class="toggle__hint">Buttons lean toward the pointer</span></span></label>
+            <label class="toggle" for="opt-caret"><input type="checkbox" id="opt-caret" data-opt="caret"><span class="toggle__track" aria-hidden="true"></span><span class="toggle__text"><span class="toggle__name">Text caret</span><span class="toggle__hint">A caret over text and inside fields</span></span></label>
+            <label class="toggle" for="opt-ripple"><input type="checkbox" id="opt-ripple" data-opt="ripple"><span class="toggle__track" aria-hidden="true"></span><span class="toggle__text"><span class="toggle__name">Click ripples</span><span class="toggle__hint">Wavy ring and sparks on every click</span></span></label>
+            <label class="toggle" for="opt-idle"><input type="checkbox" id="opt-idle" data-opt="idle"><span class="toggle__track" aria-hidden="true"></span><span class="toggle__text"><span class="toggle__name">Idle sonar</span><span class="toggle__hint">Breathing ring and a ping after 2.6 s still</span></span></label>
+            <label class="toggle" for="opt-scrollMeter"><input type="checkbox" id="opt-scrollMeter" data-opt="scrollMeter"><span class="toggle__track" aria-hidden="true"></span><span class="toggle__text"><span class="toggle__name">Scroll meter</span><span class="toggle__hint">Progress arc around the ring while scrolling</span></span></label>
+            <label class="toggle" for="opt-measure"><input type="checkbox" id="opt-measure" data-opt="measure"><span class="toggle__track" aria-hidden="true"></span><span class="toggle__text"><span class="toggle__name">Shift to measure</span><span class="toggle__hint">Distance, box size and angle in pixels</span></span></label>
+            <label class="toggle" for="opt-hotkeys"><input type="checkbox" id="opt-hotkeys" data-opt="hotkeys"><span class="toggle__track" aria-hidden="true"></span><span class="toggle__text"><span class="toggle__name">Single-key shortcuts</span><span class="toggle__hint">T, W, X, H, I, K and ? outside text fields</span></span></label>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="panel output">
+        <div class="output__tab"><span><b>cursor.config.js</b> · <span id="changed-count">0 changed</span></span><button class="btn btn--small btn--ghost" type="button" id="copy-config">Copy config</button></div>
+        <pre class="code-out" id="config-out" aria-label="Generated config"></pre>
+        <div class="output__foot">
+          <span class="caption" id="script-size">wave-cursor.js</span>
+          <button class="btn btn--small" type="button" id="copy-script">Copy wave-cursor.js</button>
+          <button class="btn btn--small btn--ghost" type="button" id="reset">Reset</button>
+        </div>
+        <textarea class="fallback" id="script-fallback" readonly hidden aria-label="wave-cursor.js source"></textarea>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="shortcuts">
+  <div class="wrap">
+    <div class="section__head">
+      <h2>Shortcuts</h2>
+      <p>Single keys work only outside text fields and only with <code>hotkeys: true</code>. Click the page once so it receives keys.</p>
+    </div>
+    <div class="table-scroll">
+      <table class="ref">
+        <thead><tr><th scope="col">Key</th><th scope="col">What it does</th></tr></thead>
+        <tbody>
+          <tr><td><kbd>T</kbd></td><td>Next theme: ocean, synth, terminal, ember, mono</td></tr>
+          <tr><td><kbd>W</kbd></td><td>Next trail: wave, glyphs, comet, none</td></tr>
+          <tr><td><kbd>X</kbd></td><td>Rulers and a full-screen crosshair</td></tr>
+          <tr><td><kbd>H</kbd></td><td>Readout on or off</td></tr>
+          <tr><td><kbd>I</kbd></td><td>Inspector on or off</td></tr>
+          <tr><td><kbd>K</kbd></td><td>Keystroke echo on or off</td></tr>
+          <tr><td><kbd>?</kbd></td><td>Shortcut list beside the cursor</td></tr>
+          <tr><td>hold <kbd>Shift</kbd></td><td>Measure from the point where you pressed it</td></tr>
+          <tr><td>type <code>sudo</code></td><td>Root mode: the colors cycle for 8 seconds</td></tr>
+          <tr><td>type <code>rm -rf</code></td><td>Find out</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="install">
+  <div class="wrap">
+    <div class="section__head">
+      <h2>Install</h2>
+      <p>One script tag. Links, buttons, text, fields and code blocks work without any extra markup.</p>
+    </div>
+
+    <ol class="steps">
+      <li>
+        <h3>Add the file</h3>
+        <p>Put <code>wave-cursor.js</code> anywhere your site serves static files. It has no dependencies and no build step.</p>
+        <div class="row"><button class="btn btn--small btn--ghost" type="button" id="copy-script-2">Copy wave-cursor.js</button></div>
+      </li>
+      <li>
+        <h3>Load it and start it</h3>
+<pre class="code" id="snippet"><span class="tok-p">&lt;</span><span class="tok-k">script</span> src<span class="tok-p">=</span><span class="tok-s">"/wave-cursor.js"</span><span class="tok-p">&gt;&lt;/</span><span class="tok-k">script</span><span class="tok-p">&gt;</span>
+<span class="tok-p">&lt;</span><span class="tok-k">script</span><span class="tok-p">&gt;</span>
+  WaveCursor<span class="tok-p">.</span><span class="tok-f">init</span><span class="tok-p">({</span> theme<span class="tok-p">:</span> <span class="tok-s">'ocean'</span> <span class="tok-p">});</span>
+<span class="tok-p">&lt;/</span><span class="tok-k">script</span><span class="tok-p">&gt;</span></pre>
+        <div class="row"><button class="btn btn--small btn--ghost" type="button" id="copy-snippet">Copy snippet</button></div>
+      </li>
+      <li>
+        <h3>Tag what needs more</h3>
+        <p>Use the attributes below for custom labels, colors, magnets and opt-outs. Paste the config from above into <code>init()</code> to keep your settings.</p>
+      </li>
+    </ol>
+
+    <div class="ref-grid">
+      <div>
+        <h3>attributes</h3>
+        <div class="table-scroll">
+          <table class="ref">
+            <thead><tr><th scope="col">Attribute</th><th scope="col">Effect</th></tr></thead>
+            <tbody>
+              <tr><td>data-cursor="snap"</td><td>The ring wraps the element like a button</td></tr>
+              <tr><td>data-cursor="link"</td><td>Link-style ring</td></tr>
+              <tr><td>data-cursor="code"</td><td>Brackets plus line and column</td></tr>
+              <tr><td>data-cursor="none"</td><td>Hides the custom cursor here</td></tr>
+              <tr><td>data-cursor="native"</td><td>Shows the system cursor here</td></tr>
+              <tr><td>data-cursor-text="Play"</td><td>A labelled disc</td></tr>
+              <tr><td>data-cursor-label="Drag"</td><td>Adds a note to the readout</td></tr>
+              <tr><td>data-cursor-color="#FF6B81"</td><td>Tints the cursor over the element</td></tr>
+              <tr><td>data-magnetic="0.4"</td><td>Pull strength from 0 to 1</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div>
+        <h3>api</h3>
+        <div class="table-scroll">
+          <table class="ref">
+            <thead><tr><th scope="col">Call</th><th scope="col">Does</th></tr></thead>
+            <tbody>
+              <tr><td>WaveCursor.init(options)</td><td>Starts the cursor and returns a controller</td></tr>
+              <tr><td>cursor.set({ theme: 'synth' })</td><td>Changes options live</td></tr>
+              <tr><td>cursor.toggle('crosshair')</td><td>Flips a true/false option</td></tr>
+              <tr><td>cursor.toast('Saved')</td><td>Short message beside the pointer</td></tr>
+              <tr><td>cursor.on('state', fn)</td><td>Runs fn when the state changes</td></tr>
+              <tr><td>cursor.on('change', fn)</td><td>Runs fn when options change</td></tr>
+              <tr><td>cursor.info</td><td>Live x, y, speed, state, element</td></tr>
+              <tr><td>cursor.destroy()</td><td>Removes it and restores the system cursor</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <p class="note">WaveCursor switches itself off on touch-only devices. With reduced motion turned on in the system settings it drops the trail, the wobble and the magnets and keeps a plain ring and dot.</p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap footer__inner">
+    <span>wave-cursor.js · v1.0</span>
+    <span>Press <kbd>?</kbd> anywhere on this page for the shortcut list.</span>
+  </div>
+</footer>
+
+<script src="wave-cursor.js"></script>
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+  const rootEl = document.documentElement;
+
+  if (!window.WaveCursor) { $('#load-error').hidden = false; return; }
+
+  const KEYS = ['theme', 'trail', 'trailLength', 'waveAmplitude', 'smoothing', 'ringSize', 'hud', 'inspector',
+    'crosshair', 'keystrokes', 'snap', 'magnetic', 'caret', 'ripple', 'idle', 'scrollMeter', 'measure', 'hotkeys', 'easterEggs'];
+  const DEF = WaveCursor.defaults;
+  const DEMO = { hotkeys: true };
+  const FONT = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+  const STORE = 'wavecursor-playground';
+
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (e) { saved = {}; }
+  const wc = WaveCursor.init(Object.assign({}, DEMO, saved, { fontFamily: FONT }));
+  if (!wc.active) $('#touch-note').hidden = false;
+
+  // ---------- config file output ----------
+  const out = $('#config-out');
+  let configText = '';
+  const tok = (v) => typeof v === 'string'
+    ? '<span class="tok-s">\'' + v + '\'</span>'
+    : typeof v === 'boolean' ? '<span class="tok-b">' + v + '</span>'
+    : '<span class="tok-n">' + (+(+v).toFixed(2)) + '</span>';
+  const plain = (v) => typeof v === 'string' ? "'" + v + "'" : typeof v === 'boolean' ? String(v) : String(+(+v).toFixed(2));
+
+  function renderConfig(o) {
+    const lines = [{ h: 'WaveCursor<span class="tok-p">.</span><span class="tok-f">init</span><span class="tok-p">({</span>', t: 'WaveCursor.init({' }];
+    let changed = 0;
+    KEYS.forEach((k) => {
+      const mod = o[k] !== DEF[k];
+      if (mod) changed++;
+      lines.push({ h: '  ' + k + '<span class="tok-p">:</span> ' + tok(o[k]) + '<span class="tok-p">,</span>', t: '  ' + k + ': ' + plain(o[k]) + ',', mod });
+    });
+    lines.push({ h: '<span class="tok-p">});</span>', t: '});' });
+    out.innerHTML = lines.map((l) => '<span class="ln' + (l.mod ? ' mod' : '') + '">' + l.h + '</span>').join('');
+    configText = lines.map((l) => l.t).join('\n');
+    $('#changed-count').textContent = changed + ' changed from defaults';
+  }
+
+  // ---------- controls <-> cursor ----------
+  const SLIDERS = {
+    trailLength: (v) => v + ' pts',
+    waveAmplitude: (v) => (+v).toFixed(2) + '×',
+    smoothing: (v) => (+v).toFixed(2) + (v < 0.12 ? ' floaty' : v > 0.4 ? ' tight' : ''),
+    ringSize: (v) => v + ' px',
+  };
+
+  function syncControls(o) {
+    $$('input[name="theme"]').forEach((i) => { i.checked = i.value === o.theme; });
+    $$('input[name="trail"]').forEach((i) => { i.checked = i.value === o.trail; });
+    Object.keys(SLIDERS).forEach((k) => {
+      const input = $('#' + k);
+      if (document.activeElement !== input) input.value = o[k];
+      $('#' + k + '-out').textContent = SLIDERS[k](o[k]);
+    });
+    $$('input[data-opt]').forEach((i) => { i.checked = !!o[i.dataset.opt]; });
+    const t = WaveCursor.themes[o.theme];
+    rootEl.style.setProperty('--accent', t.a);
+    rootEl.style.setProperty('--accent-2', t.b);
+    rootEl.style.setProperty('--ink', t.ink);
+    $('#sb-theme').textContent = o.theme;
+    $('#sb-trail').textContent = o.trail;
+    renderConfig(o);
+    tileColors = null;
+    const keep = {};
+    KEYS.forEach((k) => { if (o[k] !== DEF[k]) keep[k] = o[k]; });
+    try { localStorage.setItem(STORE, JSON.stringify(keep)); } catch (e) { /* storage blocked */ }
+  }
+
+  $$('input[name="theme"]').forEach((i) => i.addEventListener('change', () => { if (i.checked) wc.set({ theme: i.value }); }));
+  $$('input[name="trail"]').forEach((i) => i.addEventListener('change', () => { if (i.checked) wc.set({ trail: i.value }); }));
+  Object.keys(SLIDERS).forEach((k) => $('#' + k).addEventListener('input', (e) => wc.set({ [k]: +e.target.value })));
+  $$('input[data-opt]').forEach((i) => i.addEventListener('change', () => wc.set({ [i.dataset.opt]: i.checked })));
+  $('#reset').addEventListener('click', () => {
+    const base = {};
+    KEYS.forEach((k) => { base[k] = DEF[k]; });
+    wc.set(Object.assign(base, DEMO));
+    wc.toast('reset to defaults');
+  });
+
+  // ---------- copy helpers ----------
+  function flash(btn, text) {
+    const original = btn.dataset.label || btn.textContent;
+    btn.dataset.label = original;
+    btn.textContent = text;
+    clearTimeout(btn._t);
+    btn._t = setTimeout(() => { btn.textContent = original; }, 1600);
+  }
+  function selectNode(node) {
+    if (node.select) { node.hidden = false; node.focus(); node.select(); return; }
+    const r = document.createRange();
+    r.selectNodeContents(node);
+    const s = window.getSelection();
+    s.removeAllRanges();
+    s.addRange(r);
+  }
+  function copyText(text, btn, msg, fallbackNode) {
+    const fail = () => { selectNode(fallbackNode); flash(btn, 'Press Ctrl+C'); };
+    try {
+      navigator.clipboard.writeText(text).then(() => { flash(btn, 'Copied'); wc.toast(msg); }, fail);
+    } catch (e) { fail(); }
+  }
+
+  $('#copy-config').addEventListener('click', (e) => copyText(configText, e.currentTarget, 'config copied', out));
+  $('#copy-snippet').addEventListener('click', (e) => copyText($('#snippet').textContent, e.currentTarget, 'snippet copied', $('#snippet')));
+
+  let scriptText = '';
+  const fallbackArea = $('#script-fallback');
+  const scriptButtons = [$('#copy-script'), $('#copy-script-2')];
+  fetch('wave-cursor.js')
+    .then((r) => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))))
+    .then((t) => {
+      scriptText = t;
+      fallbackArea.value = t;
+      $('#script-size').textContent = 'wave-cursor.js · ' + Math.round(t.length / 1024) + ' KB · ' + t.split('\n').length + ' lines';
+    })
+    .catch(() => {
+      scriptButtons.forEach((b) => { b.disabled = true; });
+      $('#script-size').textContent = 'Copying needs the published page. Use the wave-cursor.js file next to this page.';
+    });
+  scriptButtons.forEach((b) => b.addEventListener('click', (e) => {
+    if (!scriptText) return;
+    copyText(scriptText, e.currentTarget, 'wave-cursor.js copied', fallbackArea);
+  }));
+
+  $$('[data-toast]').forEach((b) => b.addEventListener('click', () => wc.toast(b.dataset.toast)));
+
+  // ---------- status bar ----------
+  const sb = { state: $('#sb-state'), x: $('#sb-x'), y: $('#sb-y'), speed: $('#sb-speed'), target: $('#sb-target') };
+  const shown = {};
+  const put = (key, val) => { if (shown[key] !== val) { shown[key] = val; sb[key].textContent = val; } };
+  (function loop() {
+    requestAnimationFrame(loop);
+    const i = wc.info;
+    put('state', i.state);
+    put('x', String(Math.round(i.x)));
+    put('y', String(Math.round(i.y)));
+    put('speed', String(Math.round(i.speed / 10) * 10));
+    put('target', i.target || 'none');
+  })();
+
+  // ---------- waveform tile ----------
+  const tile = $('#tile');
+  const tcv = tile.querySelector('canvas');
+  const tctx = tcv.getContext('2d');
+  let playing = !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  let tt = 0, lastT = performance.now(), tileColors = null, drawnPaused = false;
+
+  function sizeTile() {
+    const r = tcv.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1);
+    tcv.width = Math.max(1, Math.round(r.width * d));
+    tcv.height = Math.max(1, Math.round(r.height * d));
+    tctx.setTransform(d, 0, 0, d, 0, 0);
+    drawnPaused = false;
+  }
+  if (window.ResizeObserver) new ResizeObserver(sizeTile).observe(tile); else sizeTile();
+
+  function setPlaying(p) {
+    playing = p;
+    drawnPaused = false;
+    tile.setAttribute('data-cursor-text', p ? 'Pause' : 'Play');
+    tile.setAttribute('aria-pressed', String(p));
+    tile.setAttribute('aria-label', p ? 'Pause the waveform' : 'Play the waveform');
+    $('#tile-meta').textContent = 'waveform · ' + (p ? 'playing' : 'paused');
+  }
+  setPlaying(playing);
+  tile.addEventListener('click', () => setPlaying(!playing));
+  tile.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPlaying(!playing); }
+  });
+
+  (function drawTile(now) {
+    requestAnimationFrame(drawTile);
+    const dt = now - lastT;
+    lastT = now;
+    if (playing) tt += dt; else if (drawnPaused && tileColors) return;
+    const w = tcv.clientWidth, h = tcv.clientHeight;
+    if (!w || !h) return;
+    if (!tileColors) {
+      const cs = getComputedStyle(rootEl);
+      tileColors = [cs.getPropertyValue('--accent').trim(), cs.getPropertyValue('--accent-2').trim(), cs.getPropertyValue('--line-strong').trim()];
+      drawnPaused = false;
+    }
+    tctx.clearRect(0, 0, w, h);
+    tctx.strokeStyle = tileColors[2];
+    tctx.lineWidth = 1;
+    tctx.beginPath();
+    tctx.moveTo(0, h / 2 + 0.5);
+    tctx.lineTo(w, h / 2 + 0.5);
+    tctx.stroke();
+    for (let s = 0; s < 3; s++) {
+      tctx.beginPath();
+      for (let x = 0; x <= w; x += 3) {
+        const env = Math.sin((Math.PI * x) / w);
+        const y = h / 2 + Math.sin(x * 0.02 * (1 + s * 0.4) + tt * 0.0022 * (1 + s * 0.45) + s * 1.7) * h * 0.26 * (1 - s * 0.28) * env;
+        if (x) tctx.lineTo(x, y); else tctx.moveTo(x, y);
+      }
+      tctx.strokeStyle = s === 1 ? tileColors[1] : tileColors[0];
+      tctx.globalAlpha = s === 2 ? 0.4 : 0.95;
+      tctx.lineWidth = s === 0 ? 2.2 : 1.6;
+      tctx.stroke();
+    }
+    tctx.globalAlpha = 1;
+    drawnPaused = !playing;
+  })(performance.now());
+
+  wc.on('change', syncControls);
+  syncControls(wc.get());
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+# drawn by windows/make_cursors.py (CI builds them for the release zip)
+windows/*.cur
+windows/*.ani
+windows/preview.png
+
+# build output
+*.exe
+dist/
+demo-frames/
+node_modules/
+*.log
+
+# local tooling
+.claude/
