@@ -7,7 +7,8 @@
 // paused or closed, the WaveCursor pointer set comes back.
 //
 // Everything is drawn on transparent, click-through, always-on-top layers, so it
-// never blocks clicks. Tray icon: themes, trails and options.
+// never blocks clicks. Double-click the tray icon for the settings window (themes,
+// trails, sliders and toggles that apply live); right-click it for the quick menu.
 //
 // Hotkeys: Ctrl+Alt+T theme · W trail · X rulers · H readout · M measure · P pause
 //
@@ -27,6 +28,12 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
+
+[assembly: System.Reflection.AssemblyTitle("WaveCursor")]
+[assembly: System.Reflection.AssemblyProduct("WaveCursor")]
+[assembly: System.Reflection.AssemblyDescription("Wave trail, spring ring, ripples and rulers for your pointer")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
 
 namespace WaveCursorApp
 {
@@ -86,6 +93,7 @@ namespace WaveCursorApp
         [DllImport("gdi32.dll")] public static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER bmi, uint usage, out IntPtr bits, IntPtr section, uint offset);
         [DllImport("gdi32.dll")] public static extern IntPtr CreateBitmap(int w, int h, uint planes, uint bpp, byte[] bits);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string name);
+        [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int pid);
 
         public const uint SPI_SETCURSORS = 0x57;
         public const uint SPI_GETCLIENTAREAANIMATION = 0x1042;
@@ -105,10 +113,11 @@ namespace WaveCursorApp
         public volatile int Theme;
         public volatile int Trail;
         public volatile bool Hud = true, Rulers, Ripple = true, Idle = true, Stretch = true, FirstRun = true;
-        public int TrailMs = 600;          // how much motion history the trail keeps
-        public float RingSize = 16;         // ring radius at 100% scale
-        public float Smoothing = 0.2f;      // 0.06 floaty ... 0.6 tight
-        public float WaveAmplitude = 1f;
+        // volatile: the settings window writes these while the render thread reads them
+        public volatile int TrailMs = 600;          // how much motion history the trail keeps
+        public volatile float RingSize = 16;        // ring radius at 100% scale
+        public volatile float Smoothing = 0.2f;     // 0.06 floaty ... 0.6 tight
+        public volatile float WaveAmplitude = 1f;
 
         public readonly string Dir, FilePath;
 
@@ -154,27 +163,43 @@ namespace WaveCursorApp
             catch (Exception ex) { Program.Log(ex); }
         }
 
+        // The user-facing settings as key=value pairs, in file order (the settings window shows these).
+        public List<KeyValuePair<string, string>> Pairs()
+        {
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var l = new List<KeyValuePair<string, string>>();
+            Action<string, string> add = delegate (string k, string v) { l.Add(new KeyValuePair<string, string>(k, v)); };
+            add("theme", Themes[Theme]);
+            add("trail", Trails[Trail]);
+            add("readout", Hud ? "1" : "0");
+            add("rulers", Rulers ? "1" : "0");
+            add("ripples", Ripple ? "1" : "0");
+            add("idle", Idle ? "1" : "0");
+            add("stretch", Stretch ? "1" : "0");
+            add("trailms", TrailMs.ToString(ci));
+            add("ringsize", RingSize.ToString("0.##", ci));
+            add("smoothing", Smoothing.ToString("0.###", ci));
+            add("waveamplitude", WaveAmplitude.ToString("0.###", ci));
+            return l;
+        }
+
+        public void ResetToDefaults()
+        {
+            var d = new Settings();
+            Theme = d.Theme; Trail = d.Trail; Hud = d.Hud; Rulers = d.Rulers; Ripple = d.Ripple; Idle = d.Idle; Stretch = d.Stretch;
+            TrailMs = d.TrailMs; RingSize = d.RingSize; Smoothing = d.Smoothing; WaveAmplitude = d.WaveAmplitude;
+        }
+
         public void Save()
         {
             try
             {
                 Directory.CreateDirectory(Dir);
-                var ci = System.Globalization.CultureInfo.InvariantCulture;
-                File.WriteAllLines(FilePath, new[] {
-                    "; WaveCursor settings. Edit while it is closed, or use the tray menu.",
-                    "theme=" + Themes[Theme],
-                    "trail=" + Trails[Trail],
-                    "readout=" + (Hud ? 1 : 0),
-                    "rulers=" + (Rulers ? 1 : 0),
-                    "ripples=" + (Ripple ? 1 : 0),
-                    "idle=" + (Idle ? 1 : 0),
-                    "stretch=" + (Stretch ? 1 : 0),
-                    "firstrun=" + (FirstRun ? 1 : 0),
-                    "trailms=" + TrailMs.ToString(ci),
-                    "ringsize=" + RingSize.ToString(ci),
-                    "smoothing=" + Smoothing.ToString(ci),
-                    "waveamplitude=" + WaveAmplitude.ToString(ci),
-                });
+                var lines = new List<string>();
+                lines.Add("; WaveCursor settings. Use the settings window (double-click the tray icon), or edit while it is closed.");
+                foreach (var kv in Pairs()) lines.Add(kv.Key + "=" + kv.Value);
+                lines.Add("firstrun=" + (FirstRun ? 1 : 0));
+                File.WriteAllLines(FilePath, lines.ToArray());
             }
             catch (Exception ex) { Program.Log(ex); }
         }
@@ -1252,9 +1277,10 @@ namespace WaveCursorApp
         ToolStripMenuItem hudItem, rulersItem, rippleItem, idleItem, stretchItem, pauseItem, startupItem;
         bool dotApplied, exiting;
         long dotSignature;
+        SettingsWindow settingsWindow;
         readonly System.Windows.Forms.Timer dotGuard = new System.Windows.Forms.Timer();
 
-        public TrayApp()
+        public TrayApp(bool openSettings)
         {
             cfg = new Settings();
             cfg.Load();
@@ -1265,9 +1291,9 @@ namespace WaveCursorApp
             IntPtr forceHandle = invoker.Handle;
 
             var menu = new ContextMenuStrip();
-            var title = new ToolStripMenuItem("WaveCursor");
-            title.Enabled = false;
-            menu.Items.Add(title);
+            var settingsItem = Item("Settings\u2026", null, delegate { ShowSettings(); });
+            settingsItem.Font = new Font(settingsItem.Font, FontStyle.Bold);
+            menu.Items.Add(settingsItem);
             menu.Items.Add(new ToolStripSeparator());
 
             var themeMenu = new ToolStripMenuItem("Theme");
@@ -1308,11 +1334,12 @@ namespace WaveCursorApp
             Add(menu, Item("Exit", null, delegate { ExitApp(); }));
 
             tray = new NotifyIcon();
-            tray.Icon = LoadAppIcon();
+            tray.Icon = LoadAppIcon(SystemInformation.SmallIconSize);
             tray.Text = "WaveCursor";
             tray.ContextMenuStrip = menu;
             tray.Visible = true;
-            tray.DoubleClick += delegate { TogglePause(); };
+            tray.DoubleClick += delegate { ShowSettings(); };
+            tray.BalloonTipClicked += delegate { ShowSettings(); };
             menu.Opening += delegate { SyncMenu(); };
 
             hotkeys = new HotkeyWindow(OnHotkey, delegate { if (dotApplied && !overlay.Paused && !exiting) ApplyDotCursors(); });
@@ -1327,7 +1354,8 @@ namespace WaveCursorApp
             exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName);
             pingEvent = new EventWaitHandle(false, EventResetMode.AutoReset, PingEventName);
             exitWait = ThreadPool.RegisterWaitForSingleObject(exitEvent, delegate { OnUi(ExitApp); }, null, -1, false);
-            pingWait = ThreadPool.RegisterWaitForSingleObject(pingEvent, delegate { OnUi(delegate { overlay.Toast("WaveCursor is already running"); }); }, null, -1, false);
+            // a second launch (the Start menu shortcut, say) opens the settings window here
+            pingWait = ThreadPool.RegisterWaitForSingleObject(pingEvent, delegate { OnUi(ShowSettings); }, null, -1, false);
 
             SystemEvents.SessionEnding += OnSessionEnding;
             SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
@@ -1347,12 +1375,46 @@ namespace WaveCursorApp
             {
                 cfg.FirstRun = false;
                 cfg.Save();
-                string msg = "Right-click the tray icon for themes and options. Ctrl+Alt+P pauses, Ctrl+Alt+X shows rulers.";
+                string msg = "Double-click the tray icon for settings. Ctrl+Alt+P pauses, Ctrl+Alt+X shows rulers.";
                 if (hotkeys.Failed.Count > 0) msg += " Taken by another app: " + string.Join(", ", hotkeys.Failed.ToArray()) + ".";
                 tray.ShowBalloonTip(6000, "WaveCursor is running", msg, ToolTipIcon.None);
             }
             else if (hotkeys.Failed.Count > 0)
                 tray.ShowBalloonTip(5000, "WaveCursor", "These shortcuts are taken by another app: " + string.Join(", ", hotkeys.Failed.ToArray()) + ".", ToolTipIcon.None);
+
+            if (openSettings) OnUi(ShowSettings);
+        }
+
+        void ShowSettings()
+        {
+            if (exiting) return;
+            try
+            {
+                if (settingsWindow == null || settingsWindow.IsDisposed)
+                {
+                    float s;
+                    using (var g = Graphics.FromHwnd(IntPtr.Zero)) s = g.DpiX / 96f;
+                    settingsWindow = new SettingsWindow(cfg, MakeHooks(), LoadAppIcon(new Size((int)(32 * s), (int)(32 * s))));
+                    settingsWindow.FormClosed += delegate { settingsWindow = null; };
+                    settingsWindow.Show();
+                }
+                else if (settingsWindow.WindowState == FormWindowState.Minimized) settingsWindow.WindowState = FormWindowState.Normal;
+                settingsWindow.Activate();
+            }
+            catch (Exception ex) { Program.Log(ex); }
+        }
+
+        SettingsHooks MakeHooks()
+        {
+            var h = new SettingsHooks();
+            h.SetTheme = delegate (int i) { cfg.Theme = i; if (!overlay.Paused) ApplyDotCursors(); };
+            h.Save = delegate { cfg.Save(); };
+            h.TogglePause = TogglePause;
+            h.OpenFolder = OpenFolder;
+            h.IsPaused = delegate { return overlay.Paused; };
+            h.StartsWithWindows = StartsWithWindows;
+            h.SetStartup = delegate (bool on) { if (on != StartsWithWindows()) ToggleStartup(); };
+            return h;
         }
 
         void OnSessionEnding(object s, SessionEndingEventArgs e) { RestoreCursors(); }
@@ -1365,12 +1427,12 @@ namespace WaveCursorApp
             catch (Exception ex) { Program.Log(ex); }
         }
 
-        static Icon LoadAppIcon()
+        static Icon LoadAppIcon(Size size)
         {
             try
             {
                 Stream s = typeof(TrayApp).Assembly.GetManifestResourceStream("wavecursor.ico");
-                if (s != null) using (s) return new Icon(s, SystemInformation.SmallIconSize);
+                if (s != null) using (s) return new Icon(s, size);
             }
             catch (Exception ex) { Program.Log(ex); }
             try { return Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
@@ -1471,7 +1533,7 @@ namespace WaveCursorApp
             catch (Exception) { return false; }
         }
 
-        // Only ever changed from the tray menu, by the person using this PC.
+        // Only ever changed from the tray menu or the settings window, by the person using this PC.
         void ToggleStartup()
         {
             try
@@ -1594,6 +1656,7 @@ namespace WaveCursorApp
         void ExitApp()
         {
             if (exiting) return;
+            if (settingsWindow != null && !settingsWindow.IsDisposed) settingsWindow.Close();   // saves pending changes
             exiting = true;
             exitWait.Unregister(null);
             pingWait.Unregister(null);
@@ -1933,6 +1996,856 @@ namespace WaveCursorApp
         }
     }
 
+    // ---------------------------------------------------------------- settings window
+    // What the settings window may do to the running app. TrayApp fills these in.
+    class SettingsHooks
+    {
+        public Action<int> SetTheme;
+        public Action Save, TogglePause, OpenFolder;
+        public Func<bool> IsPaused, StartsWithWindows;
+        public Action<bool> SetStartup;
+    }
+
+    // Colours and fonts shared by the settings window and its controls (the playground's palette).
+    class UiKit : IDisposable
+    {
+        public static readonly Color Bg = Color.FromArgb(10, 15, 28), Surface = Color.FromArgb(15, 22, 39), Surface2 = Color.FromArgb(20, 29, 51),
+            Line = Color.FromArgb(30, 41, 66), LineStrong = Color.FromArgb(43, 56, 88), Fg = Color.FromArgb(221, 228, 241),
+            Soft = Color.FromArgb(188, 198, 216), Muted = Color.FromArgb(133, 146, 173), Dim = Color.FromArgb(90, 103, 132);
+
+        public float S = 1;
+        public Color Accent = Settings.ThemeA[0], Accent2 = Settings.ThemeB[0], AccentInk = Settings.ThemeInk[0];
+        public Font Head, Ui, UiBold, Small, Tiny, Mono, MonoSmall, Key;
+
+        public void SetScale(float s)
+        {
+            Dispose();
+            S = s;
+            FontFamily mono = Overlay.PickFamily();
+            Head = new Font("Segoe UI Semibold", 21f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+            Ui = new Font("Segoe UI", 13.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+            UiBold = new Font("Segoe UI Semibold", 13.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+            Small = new Font("Segoe UI", 12f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+            Tiny = new Font("Segoe UI", 11.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+            Mono = new Font(mono, 12.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+            MonoSmall = new Font(mono, 11.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+            Key = new Font(mono, 10.5f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+        }
+
+        public void SetTheme(int theme)
+        {
+            Accent = Settings.ThemeA[theme];
+            Accent2 = Settings.ThemeB[theme];
+            AccentInk = Settings.ThemeInk[theme];
+        }
+
+        public static Color Mix(Color a, Color b, float t)
+        {
+            t = Settings.Clamp(t, 0, 1);
+            return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+
+        public static GraphicsPath Round(RectangleF r, float rad)
+        {
+            var p = new GraphicsPath();
+            float d = Math.Min(rad * 2, Math.Min(r.Width, r.Height));
+            if (d <= 0.5f) { p.AddRectangle(r); return p; }
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        public static void Fill(Graphics g, RectangleF r, float rad, Color c)
+        {
+            using (var p = Round(r, rad)) using (var b = new SolidBrush(c)) g.FillPath(b, p);
+        }
+
+        public static void Stroke(Graphics g, RectangleF r, float rad, Color c, float w)
+        {
+            using (var p = Round(r, rad)) using (var pen = new Pen(c, w)) g.DrawPath(pen, p);
+        }
+
+        public static void Text(Graphics g, string s, Font f, Color c, float x, float y)
+        {
+            TextRenderer.DrawText(g, s, f, new Point((int)Math.Round(x), (int)Math.Round(y)), c, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+        }
+
+        public static void TextRight(Graphics g, string s, Font f, Color c, float right, float y)
+        {
+            Size sz = TextRenderer.MeasureText(g, s, f, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            Text(g, s, f, c, right - sz.Width, y);
+        }
+
+        public static void TextCenter(Graphics g, string s, Font f, Color c, RectangleF r)
+        {
+            TextRenderer.DrawText(g, s, f, Rectangle.Round(r), c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+        }
+
+        public static int Width(Graphics g, string s, Font f)
+        {
+            return TextRenderer.MeasureText(g, s, f, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+        }
+
+        // A small keycap label such as "Ctrl+Alt+H". Returns its width.
+        public float KeyCap(Graphics g, string s, float x, float y, Color bg)
+        {
+            int w = Width(g, s, Key) + (int)(10 * S);
+            var r = new RectangleF(x, y, w, 18 * S);
+            Fill(g, r, 4 * S, Mix(bg, Line, 0.9f));
+            TextCenter(g, s, Key, Muted, r);
+            return w;
+        }
+
+        public void Dispose()
+        {
+            foreach (Font f in new[] { Head, Ui, UiBold, Small, Tiny, Mono, MonoSmall, Key }) if (f != null) f.Dispose();
+            Head = Ui = UiBold = Small = Tiny = Mono = MonoSmall = Key = null;
+        }
+    }
+
+    // Owner-drawn, keyboard-reachable control on the dark surface. The hand pointer makes
+    // the overlay show its "link" ring over everything you can click.
+    abstract class UiControl : Control
+    {
+        protected readonly UiKit Kit;
+        protected bool Hot, Pressed;
+        public RectangleF Logical;   // bounds at 96 DPI
+
+        protected UiControl(UiKit kit, Color back)
+        {
+            Kit = kit;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint |
+                     ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.StandardClick, true);
+            SetStyle(ControlStyles.StandardDoubleClick, false);
+            BackColor = back;
+            Cursor = Cursors.Hand;
+            TabStop = true;
+        }
+
+        public void Place(float s)
+        {
+            Bounds = Rectangle.Round(new RectangleF(Logical.X * s, Logical.Y * s, Logical.Width * s, Logical.Height * s));
+        }
+
+        protected float S { get { return Kit.S; } }
+        protected override void OnMouseEnter(EventArgs e) { Hot = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { Hot = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { Pressed = true; if (CanSelect) Focus(); Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { Pressed = false; Invalidate(); base.OnMouseUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(BackColor);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            Draw(g);
+            if (Focused && ShowFocusCues)
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                UiKit.Stroke(g, new RectangleF(1, 1, Width - 2, Height - 2), 7 * S, Color.FromArgb(200, Kit.Accent), 1.5f * S);
+            }
+        }
+
+        protected abstract void Draw(Graphics g);
+    }
+
+    class Slider : UiControl
+    {
+        readonly string label, lowWord, highWord;
+        readonly float min, max, step;
+        readonly Func<float, string> format;
+        float value;
+        bool dragging;
+        public event Action<float> ValueChanged;
+
+        public Slider(UiKit kit, Color back, string label, float min, float max, float step, Func<float, string> format, string lowWord, string highWord)
+            : base(kit, back)
+        {
+            this.label = label; this.min = min; this.max = max; this.step = step; this.format = format;
+            this.lowWord = lowWord; this.highWord = highWord;
+            AccessibleName = label;
+            AccessibleRole = AccessibleRole.Slider;
+        }
+
+        public float Value
+        {
+            get { return value; }
+            set { float v = Settings.Clamp(value, min, max); if (v != this.value) { this.value = v; Invalidate(); } }
+        }
+
+        RectangleF Track { get { return new RectangleF(10 * S, 31 * S, Width - 20 * S, 4 * S); } }
+
+        void SetFromUser(float v)
+        {
+            v = min + (float)Math.Round((Settings.Clamp(v, min, max) - min) / step) * step;
+            v = (float)Math.Round(Settings.Clamp(v, min, max), 4);
+            if (v == value) return;
+            value = v;
+            Invalidate();
+            if (ValueChanged != null) ValueChanged(v);
+        }
+
+        void SetFromX(int x)
+        {
+            RectangleF t = Track;
+            SetFromUser(min + (x - t.X) / Math.Max(1f, t.Width) * (max - min));
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            dragging = true;
+            Capture = true;
+            SetFromX(e.X);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (dragging) SetFromX(e.X);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            dragging = false;
+            Capture = false;
+            base.OnMouseUp(e);
+        }
+
+        protected override bool IsInputKey(Keys k)
+        {
+            switch (k & Keys.KeyCode)
+            {
+                case Keys.Left: case Keys.Right: case Keys.Up: case Keys.Down: return true;
+            }
+            return base.IsInputKey(k);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            switch (e.KeyCode)
+            {
+                case Keys.Left: case Keys.Down: SetFromUser(value - step); e.Handled = true; break;
+                case Keys.Right: case Keys.Up: SetFromUser(value + step); e.Handled = true; break;
+                case Keys.PageDown: SetFromUser(value - step * 10); e.Handled = true; break;
+                case Keys.PageUp: SetFromUser(value + step * 10); e.Handled = true; break;
+                case Keys.Home: SetFromUser(min); e.Handled = true; break;
+                case Keys.End: SetFromUser(max); e.Handled = true; break;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void Draw(Graphics g)
+        {
+            UiKit.Text(g, label, Kit.Ui, UiKit.Fg, 10 * S, 3 * S);
+            UiKit.TextRight(g, format(value), Kit.Mono, Kit.Accent, Width - 10 * S, 4 * S);
+
+            RectangleF t = Track;
+            float f = (value - min) / (max - min), kx = t.X + t.Width * f;
+            UiKit.Fill(g, t, t.Height / 2, UiKit.Line);
+            if (kx - t.X > 1)
+            {
+                var filled = new RectangleF(t.X, t.Y, kx - t.X, t.Height);
+                using (var p = UiKit.Round(filled, t.Height / 2))
+                using (var b = new LinearGradientBrush(new RectangleF(t.X - 1, t.Y, t.Width + 2, t.Height), Kit.Accent2, Kit.Accent, LinearGradientMode.Horizontal))
+                    g.FillPath(b, p);
+            }
+
+            float r = (dragging ? 8 : Hot ? 7.5f : 7) * S, cy = t.Y + t.Height / 2;
+            if (dragging || Hot) using (var halo = new SolidBrush(Color.FromArgb(dragging ? 60 : 36, Kit.Accent))) g.FillEllipse(halo, kx - r - 4 * S, cy - r - 4 * S, (r + 4 * S) * 2, (r + 4 * S) * 2);
+            using (var b = new SolidBrush(UiKit.Fg)) g.FillEllipse(b, kx - r, cy - r, r * 2, r * 2);
+            using (var b = new SolidBrush(Kit.Accent)) g.FillEllipse(b, kx - r * 0.42f, cy - r * 0.42f, r * 0.84f, r * 0.84f);
+
+            UiKit.Text(g, lowWord, Kit.Tiny, UiKit.Dim, 10 * S, 40 * S);
+            UiKit.TextRight(g, highWord, Kit.Tiny, UiKit.Dim, Width - 10 * S, 40 * S);
+        }
+    }
+
+    class Toggle : UiControl
+    {
+        readonly string name, hint, keys;
+        bool on;
+        public event Action<bool> Toggled;
+
+        public Toggle(UiKit kit, Color back, string name, string hint, string keys) : base(kit, back)
+        {
+            this.name = name; this.hint = hint; this.keys = keys;
+            AccessibleName = name;
+            AccessibleDescription = hint;
+            AccessibleRole = AccessibleRole.CheckButton;
+        }
+
+        public bool On
+        {
+            get { return on; }
+            set { if (value != on) { on = value; Invalidate(); } }
+        }
+
+        void Flip()
+        {
+            on = !on;
+            Invalidate();
+            if (Toggled != null) Toggled(on);
+        }
+
+        protected override void OnClick(EventArgs e) { Flip(); base.OnClick(e); }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { Flip(); e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+
+        protected override void Draw(Graphics g)
+        {
+            if (Hot) UiKit.Fill(g, new RectangleF(0, 0, Width, Height), 8 * S, UiKit.Mix(BackColor, UiKit.Surface2, 0.9f));
+            UiKit.Text(g, name, Kit.UiBold, on ? UiKit.Fg : UiKit.Soft, 12 * S, 6 * S);
+            if (keys != null)
+            {
+                float x = 12 * S + UiKit.Width(g, name, Kit.UiBold) + 8 * S;
+                Kit.KeyCap(g, keys, x, 6.5f * S, Hot ? UiKit.Surface2 : BackColor);
+            }
+            UiKit.Text(g, hint, Kit.Small, UiKit.Muted, 12 * S, 26 * S);
+
+            // the switch
+            float w = 38 * S, h = 22 * S;
+            var track = new RectangleF(Width - w - 12 * S, (Height - h) / 2, w, h);
+            UiKit.Fill(g, track, h / 2, on ? Kit.Accent : UiKit.Line);
+            if (!on) UiKit.Stroke(g, track, h / 2, UiKit.LineStrong, 1 * S);
+            float r = h / 2 - 3 * S, cx = on ? track.Right - h / 2 : track.X + h / 2;
+            using (var b = new SolidBrush(on ? Kit.AccentInk : UiKit.Muted)) g.FillEllipse(b, cx - r, track.Y + h / 2 - r, r * 2, r * 2);
+        }
+    }
+
+    // Segmented picker: the trail kinds, or the theme chips with swatches.
+    class Choice : UiControl
+    {
+        readonly string[] labels;
+        readonly bool swatches;
+        int selected, hover = -1;
+        public event Action<int> Picked;
+
+        public Choice(UiKit kit, Color back, string name, string[] labels, bool swatches) : base(kit, back)
+        {
+            this.labels = labels;
+            this.swatches = swatches;
+            AccessibleName = name;
+            AccessibleRole = AccessibleRole.PageTabList;
+        }
+
+        public int Selected
+        {
+            get { return selected; }
+            set { if (value != selected) { selected = value; Invalidate(); } }
+        }
+
+        float Gap { get { return (swatches ? 5 : 3) * S; } }
+
+        RectangleF Cell(int i)
+        {
+            float pad = swatches ? 0 : 3 * S;
+            float w = (Width - pad * 2 - Gap * (labels.Length - 1)) / labels.Length;
+            return new RectangleF(pad + i * (w + Gap), pad, w, Height - pad * 2);
+        }
+
+        int Hit(Point p)
+        {
+            for (int i = 0; i < labels.Length; i++) if (Cell(i).Contains(p)) return i;
+            return -1;
+        }
+
+        void Pick(int i)
+        {
+            i = Math.Max(0, Math.Min(labels.Length - 1, i));
+            if (i == selected) return;
+            selected = i;
+            Invalidate();
+            if (Picked != null) Picked(i);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e) { int h = Hit(e.Location); if (h != hover) { hover = h; Invalidate(); } base.OnMouseMove(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = -1; base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); int h = Hit(e.Location); if (e.Button == MouseButtons.Left && h >= 0) Pick(h); }
+
+        protected override bool IsInputKey(Keys k)
+        {
+            switch (k & Keys.KeyCode)
+            {
+                case Keys.Left: case Keys.Right: case Keys.Up: case Keys.Down: return true;
+            }
+            return base.IsInputKey(k);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Up) { Pick(selected - 1); e.Handled = true; }
+            else if (e.KeyCode == Keys.Right || e.KeyCode == Keys.Down) { Pick(selected + 1); e.Handled = true; }
+            else if (e.KeyCode == Keys.Home) { Pick(0); e.Handled = true; }
+            else if (e.KeyCode == Keys.End) { Pick(labels.Length - 1); e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+
+        protected override void Draw(Graphics g)
+        {
+            if (!swatches)
+            {
+                var all = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
+                UiKit.Fill(g, all, 8 * S, UiKit.Bg);
+                UiKit.Stroke(g, all, 8 * S, UiKit.Line, 1);
+            }
+            for (int i = 0; i < labels.Length; i++)
+            {
+                RectangleF c = Cell(i);
+                bool sel = i == selected, hot = i == hover;
+                if (swatches)
+                {
+                    Color a = Settings.ThemeA[i], b = Settings.ThemeB[i];
+                    UiKit.Fill(g, c, 9 * S, sel ? UiKit.Surface2 : hot ? UiKit.Mix(BackColor, UiKit.Surface2, 0.6f) : UiKit.Bg);
+                    UiKit.Stroke(g, RectangleF.Inflate(c, -0.5f, -0.5f), 9 * S, sel ? a : hot ? UiKit.LineStrong : UiKit.Line, sel ? 1.6f * S : 1);
+                    float d = 18 * S, cy = c.Y + 19 * S, cx = c.X + c.Width / 2;
+                    using (var bb = new SolidBrush(b)) g.FillEllipse(bb, cx - d * 0.2f, cy - d / 2, d, d);
+                    using (var ab = new SolidBrush(a)) g.FillEllipse(ab, cx - d * 0.8f, cy - d / 2, d, d);
+                    UiKit.TextCenter(g, labels[i], Kit.Tiny, sel ? UiKit.Fg : UiKit.Muted, new RectangleF(c.X, c.Y + 34 * S, c.Width, 18 * S));
+                }
+                else
+                {
+                    if (sel) UiKit.Fill(g, c, 6 * S, UiKit.Surface2);
+                    else if (hot) UiKit.Fill(g, c, 6 * S, UiKit.Mix(UiKit.Bg, UiKit.Surface2, 0.5f));
+                    if (sel) using (var b = new SolidBrush(Kit.Accent)) g.FillRectangle(b, c.X + c.Width * 0.3f, c.Bottom - 2.5f * S, c.Width * 0.4f, 1.6f * S);
+                    UiKit.TextCenter(g, labels[i], sel ? Kit.UiBold : Kit.Ui, sel ? UiKit.Fg : UiKit.Muted, new RectangleF(c.X, c.Y - 1 * S, c.Width, c.Height));
+                }
+            }
+        }
+    }
+
+    class FlatButton : UiControl
+    {
+        public string Label;
+        public readonly bool Primary;
+
+        public FlatButton(UiKit kit, Color back, string label, bool primary) : base(kit, back)
+        {
+            Label = label;
+            Primary = primary;
+            AccessibleName = label;
+            AccessibleRole = AccessibleRole.PushButton;
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { OnClick(EventArgs.Empty); e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+
+        protected override void Draw(Graphics g)
+        {
+            var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
+            if (Primary)
+            {
+                UiKit.Fill(g, r, 8 * S, Pressed ? UiKit.Mix(Kit.Accent, UiKit.Bg, 0.25f) : Hot ? UiKit.Mix(Kit.Accent, Color.White, 0.15f) : Kit.Accent);
+                UiKit.TextCenter(g, Label, Kit.UiBold, Kit.AccentInk, r);
+            }
+            else
+            {
+                UiKit.Fill(g, r, 8 * S, Pressed ? UiKit.Line : Hot ? UiKit.Surface2 : UiKit.Mix(BackColor, UiKit.Surface2, 0.5f));
+                UiKit.Stroke(g, r, 8 * S, Hot ? UiKit.LineStrong : UiKit.Line, 1);
+                UiKit.TextCenter(g, Label, Kit.Ui, UiKit.Fg, r);
+            }
+        }
+    }
+
+    // The settings as they will be written to wavecursor.ini; lines that differ from the defaults are marked.
+    class ConfigView : UiControl
+    {
+        List<KeyValuePair<string, string>> pairs = new List<KeyValuePair<string, string>>();
+        HashSet<string> changed = new HashSet<string>();
+
+        public ConfigView(UiKit kit, Color back) : base(kit, back)
+        {
+            SetStyle(ControlStyles.Selectable, false);
+            TabStop = false;
+            Cursor = Cursors.Default;
+            AccessibleRole = AccessibleRole.Text;
+            AccessibleName = "wavecursor.ini";
+        }
+
+        public void SetLines(List<KeyValuePair<string, string>> now, HashSet<string> diff)
+        {
+            pairs = now;
+            changed = diff;
+            AccessibleDescription = string.Join("; ", now.ConvertAll(delegate (KeyValuePair<string, string> kv) { return kv.Key + "=" + kv.Value; }).ToArray());
+            Invalidate();
+        }
+
+        protected override void Draw(Graphics g)
+        {
+            var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
+            UiKit.Fill(g, r, 8 * S, UiKit.Bg);
+            UiKit.Stroke(g, r, 8 * S, UiKit.Line, 1);
+            float y = 12 * S, lh = 22 * S, x = 16 * S;
+            UiKit.Text(g, "; WaveCursor settings", Kit.Mono, UiKit.Dim, x, y);
+            y += lh * 1.3f;
+            int keyW = 0;
+            foreach (var kv in pairs) keyW = Math.Max(keyW, UiKit.Width(g, kv.Key, Kit.Mono));
+            foreach (var kv in pairs)
+            {
+                bool diff = changed.Contains(kv.Key);
+                if (diff)
+                {
+                    UiKit.Fill(g, new RectangleF(6 * S, y - 2 * S, Width - 12 * S, lh - 1 * S), 4 * S, Color.FromArgb(22, Kit.Accent));
+                    using (var b = new SolidBrush(Kit.Accent)) g.FillRectangle(b, 6 * S, y - 1 * S, 2 * S, lh - 3 * S);
+                }
+                UiKit.Text(g, kv.Key, Kit.Mono, diff ? UiKit.Soft : UiKit.Muted, x, y);
+                UiKit.Text(g, "=", Kit.Mono, UiKit.Dim, x + keyW + 6 * S, y);
+                UiKit.Text(g, kv.Value, Kit.Mono, diff ? Kit.Accent : UiKit.Fg, x + keyW + 20 * S, y);
+                y += lh;
+            }
+        }
+    }
+
+    class SettingsWindow : Form
+    {
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+        public const string Version = "1.1.0";
+        const float W = 1080, H = 560;
+        static readonly string[] TrailLabels = { "Wave", "Glyphs", "Comet", "None" };
+        static readonly Settings Defaults = new Settings();
+
+        readonly Settings cfg;
+        readonly SettingsHooks hooks;
+        readonly UiKit kit = new UiKit();
+        readonly List<UiControl> all = new List<UiControl>();
+        readonly Choice themes, trails;
+        readonly Slider trailMs, wave, follow, ring;
+        readonly Toggle readout, rulers, ripples, sonar, stretch, startup, pause;
+        readonly ConfigView ini;
+        readonly FlatButton copy, folder, reset, done;
+        readonly System.Windows.Forms.Timer saveTimer = new System.Windows.Forms.Timer(), syncTimer = new System.Windows.Forms.Timer(), copiedTimer = new System.Windows.Forms.Timer();
+        string lastSnapshot = "";
+        int changedCount;
+
+        public SettingsWindow(Settings cfg, SettingsHooks hooks, Icon icon)
+        {
+            this.cfg = cfg;
+            this.hooks = hooks;
+            Text = "WaveCursor settings";
+            if (icon != null) Icon = icon;
+            AutoScaleMode = AutoScaleMode.None;
+            FormBorderStyle = FormBorderStyle.FixedSingle;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.Manual;
+            BackColor = UiKit.Bg;
+            ForeColor = UiKit.Fg;
+            DoubleBuffered = true;
+            KeyPreview = true;
+
+            Color p = UiKit.Surface;
+            themes = Add(new Choice(kit, p, "Theme", Settings.ThemeLabels, true), 34, 120, 312, 58);
+            trails = Add(new Choice(kit, p, "Trail", TrailLabels, false), 36, 210, 308, 34);
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            trailMs = Add(new Slider(kit, p, "Trail length", 100, 2000, 10, delegate (float v) { return v.ToString("0", ci) + " ms"; }, "short", "long"), 26, 252, 328, 58);
+            wave = Add(new Slider(kit, p, "Wave height", 0, 3, 0.05f, delegate (float v) { return v.ToString("0.00", ci) + "×"; }, "flat", "tall"), 26, 310, 328, 58);
+            follow = Add(new Slider(kit, p, "Ring follow", 0.03f, 0.6f, 0.01f, delegate (float v) { return v.ToString("0.00", ci); }, "floaty", "tight"), 26, 368, 328, 58);
+            ring = Add(new Slider(kit, p, "Ring size", 6, 48, 1, delegate (float v) { return v.ToString("0", ci) + " px"; }, "small", "large"), 26, 426, 328, 58);
+
+            float tx = 384, ty = 116, tw = 328, th = 48, tg = 52;
+            readout = Add(new Toggle(kit, p, "Coordinate readout", "x, y and the pointer state beside the ring", "Ctrl+Alt+H"), tx, ty + tg * 0, tw, th);
+            rulers = Add(new Toggle(kit, p, "Rulers and crosshair", "pixel rulers that follow the pointer", "Ctrl+Alt+X"), tx, ty + tg * 1, tw, th);
+            ripples = Add(new Toggle(kit, p, "Click ripples", "wavy rings and sparks when you click", null), tx, ty + tg * 2, tw, th);
+            sonar = Add(new Toggle(kit, p, "Idle sonar", "the ring breathes and pings when you stop", null), tx, ty + tg * 3, tw, th);
+            stretch = Add(new Toggle(kit, p, "Stretch with speed", "the ring leans into fast moves", null), tx, ty + tg * 4, tw, th);
+            startup = Add(new Toggle(kit, p, "Start with Windows", "run WaveCursor when you sign in", null), tx, ty + tg * 5, tw, th);
+            pause = Add(new Toggle(kit, p, "Pause", "back to the normal pointers for now", "Ctrl+Alt+P"), tx, ty + tg * 6, tw, th);
+
+            ini = Add(new ConfigView(kit, p), 752, 120, 292, 314);
+            copy = Add(new FlatButton(kit, p, "Copy", false), 752, 446, 96, 32);
+            folder = Add(new FlatButton(kit, p, "Open folder", false), 856, 446, 120, 32);
+            reset = Add(new FlatButton(kit, UiKit.Bg, "Reset", false), 856, 510, 92, 34);
+            done = Add(new FlatButton(kit, UiKit.Bg, "Done", true), 956, 510, 104, 34);
+
+            themes.Picked += delegate (int i) { hooks.SetTheme(i); kit.SetTheme(i); Changed(true); };
+            trails.Picked += delegate (int i) { cfg.Trail = i; Changed(false); };
+            trailMs.ValueChanged += delegate (float v) { cfg.TrailMs = (int)Math.Round(v); Changed(false); };
+            wave.ValueChanged += delegate (float v) { cfg.WaveAmplitude = v; Changed(false); };
+            follow.ValueChanged += delegate (float v) { cfg.Smoothing = v; Changed(false); };
+            ring.ValueChanged += delegate (float v) { cfg.RingSize = v; Changed(false); };
+            readout.Toggled += delegate (bool on) { cfg.Hud = on; Changed(false); };
+            rulers.Toggled += delegate (bool on) { cfg.Rulers = on; Changed(false); };
+            ripples.Toggled += delegate (bool on) { cfg.Ripple = on; Changed(false); };
+            sonar.Toggled += delegate (bool on) { cfg.Idle = on; Changed(false); };
+            stretch.Toggled += delegate (bool on) { cfg.Stretch = on; Changed(false); };
+            startup.Toggled += delegate (bool on) { hooks.SetStartup(on); startup.On = hooks.StartsWithWindows(); };
+            pause.Toggled += delegate (bool on) { if (on != hooks.IsPaused()) hooks.TogglePause(); pause.On = hooks.IsPaused(); Invalidate(); };
+            copy.Click += delegate { CopyIni(); };
+            folder.Click += delegate { hooks.OpenFolder(); };
+            reset.Click += delegate { ResetAll(); };
+            done.Click += delegate { Close(); };
+
+            saveTimer.Interval = 400;
+            saveTimer.Tick += delegate { saveTimer.Stop(); hooks.Save(); };
+            // the tray menu and the hotkeys change settings too; keep the window in step
+            syncTimer.Interval = 300;
+            syncTimer.Tick += delegate { if (Snapshot() != lastSnapshot) Pull(); };
+            copiedTimer.Interval = 1400;
+            copiedTimer.Tick += delegate { copiedTimer.Stop(); copy.Label = "Copy"; copy.Invalidate(); };
+
+            ApplyScale(StartScale());
+            Pull();
+            PlaceOnScreen();
+            Activated += delegate { startup.On = hooks.StartsWithWindows(); Pull(); };
+            syncTimer.Start();
+        }
+
+        T Add<T>(T c, float x, float y, float w, float h) where T : UiControl
+        {
+            c.Logical = new RectangleF(x, y, w, h);
+            c.TabIndex = all.Count;
+            all.Add(c);
+            Controls.Add(c);
+            return c;
+        }
+
+        // ---- state
+
+        string Snapshot()
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var kv in cfg.Pairs()) sb.Append(kv.Key).Append('=').Append(kv.Value).Append(';');
+            sb.Append(hooks.IsPaused() ? "paused" : "on");
+            return sb.ToString();
+        }
+
+        // settings -> controls (no events fire)
+        void Pull()
+        {
+            kit.SetTheme(cfg.Theme);
+            themes.Selected = cfg.Theme;
+            trails.Selected = cfg.Trail;
+            trailMs.Value = cfg.TrailMs;
+            wave.Value = cfg.WaveAmplitude;
+            follow.Value = cfg.Smoothing;
+            ring.Value = cfg.RingSize;
+            readout.On = cfg.Hud;
+            rulers.On = cfg.Rulers;
+            ripples.On = cfg.Ripple;
+            sonar.On = cfg.Idle;
+            stretch.On = cfg.Stretch;
+            pause.On = hooks.IsPaused();
+            RefreshIni();
+            lastSnapshot = Snapshot();
+            InvalidateAll();
+        }
+
+        void RefreshIni()
+        {
+            var now = cfg.Pairs();
+            var defs = Defaults.Pairs();
+            var diff = new HashSet<string>();
+            for (int i = 0; i < now.Count; i++) if (now[i].Value != defs[i].Value) diff.Add(now[i].Key);
+            changedCount = diff.Count;
+            ini.SetLines(now, diff);
+        }
+
+        void Changed(bool themeChanged)
+        {
+            RefreshIni();
+            lastSnapshot = Snapshot();
+            saveTimer.Stop();
+            saveTimer.Start();
+            if (themeChanged) InvalidateAll();
+            else Invalidate(new Rectangle((int)(736 * kit.S), (int)(84 * kit.S), (int)(324 * kit.S), (int)(40 * kit.S)));
+        }
+
+        void ResetAll()
+        {
+            cfg.ResetToDefaults();
+            hooks.SetTheme(cfg.Theme);
+            Pull();
+            saveTimer.Stop();
+            saveTimer.Start();
+        }
+
+        void CopyIni()
+        {
+            var lines = new List<string>();
+            lines.Add("; WaveCursor settings (" + cfg.FilePath.Replace(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "%LOCALAPPDATA%") + ")");
+            foreach (var kv in cfg.Pairs()) lines.Add(kv.Key + "=" + kv.Value);
+            try
+            {
+                Clipboard.SetText(string.Join(Environment.NewLine, lines.ToArray()) + Environment.NewLine);
+                copy.Label = "Copied";
+            }
+            catch (Exception ex) { Program.Log(ex); copy.Label = "Failed"; }
+            copy.Invalidate();
+            copiedTimer.Stop();
+            copiedTimer.Start();
+        }
+
+        void InvalidateAll()
+        {
+            Invalidate();
+            foreach (var c in all) c.Invalidate();
+        }
+
+        // ---- size, DPI and placement
+
+        static float StartScale()
+        {
+            try
+            {
+                IntPtr mon = N.MonitorFromPoint(new N.POINT(Control.MousePosition.X, Control.MousePosition.Y), 2);
+                uint dx, dy;
+                if (N.GetDpiForMonitor(mon, 0, out dx, out dy) == 0 && dx > 0) return dx / 96f;
+            }
+            catch (Exception) { }
+            using (var g = Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96f;
+        }
+
+        void ApplyScale(float s)
+        {
+            kit.SetScale(s);
+            SuspendLayout();
+            foreach (var c in all) c.Place(s);
+            ClientSize = new Size((int)Math.Round(W * s), (int)Math.Round(H * s));
+            ResumeLayout();
+            InvalidateAll();
+        }
+
+        void PlaceOnScreen()
+        {
+            Rectangle work = Screen.FromPoint(Control.MousePosition).WorkingArea;
+            Location = new Point(work.X + Math.Max(0, (work.Width - Width) / 2), work.Y + Math.Max(0, (work.Height - Height) / 2));
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int on = 1, caption = UiKit.Bg.R | (UiKit.Bg.G << 8) | (UiKit.Bg.B << 16), border = UiKit.Line.R | (UiKit.Line.G << 8) | (UiKit.Line.B << 16);
+                if (DwmSetWindowAttribute(Handle, 20, ref on, 4) != 0) DwmSetWindowAttribute(Handle, 19, ref on, 4);   // dark title bar
+                DwmSetWindowAttribute(Handle, 35, ref caption, 4);   // Windows 11: caption colour
+                DwmSetWindowAttribute(Handle, 34, ref border, 4);    // Windows 11: border colour
+                int text = UiKit.Fg.R | (UiKit.Fg.G << 8) | (UiKit.Fg.B << 16);
+                DwmSetWindowAttribute(Handle, 36, ref text, 4);      // Windows 11: title text colour
+            }
+            catch (Exception) { }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x02E0)   // WM_DPICHANGED: moved to a monitor with another scale
+            {
+                int dpi = (int)(m.WParam.ToInt64() & 0xFFFF);
+                var r = (N.RECT)Marshal.PtrToStructure(m.LParam, typeof(N.RECT));
+                if (dpi > 0) ApplyScale(dpi / 96f);
+                Location = new Point(r.Left, r.Top);
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape) { Close(); e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            syncTimer.Stop();
+            copiedTimer.Stop();
+            if (saveTimer.Enabled) { saveTimer.Stop(); hooks.Save(); }
+            base.OnFormClosed(e);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                saveTimer.Dispose();
+                syncTimer.Dispose();
+                copiedTimer.Dispose();
+                kit.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        // ---- the form's own drawing: header, panels, footer
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            float s = kit.S;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+            // header: the cursor mark, name, version and status
+            float mx = 40 * s, my = 38 * s;
+            using (var pen = new Pen(kit.Accent, 2.2f * s)) g.DrawEllipse(pen, mx - 13 * s, my - 13 * s, 26 * s, 26 * s);
+            using (var pen = new Pen(Color.FromArgb(150, kit.Accent2), 1.6f * s))
+            {
+                var pts = new PointF[24];
+                for (int i = 0; i < pts.Length; i++)
+                {
+                    float t = i / (float)(pts.Length - 1);
+                    pts[i] = new PointF(mx - 32 * s + t * 18 * s, my + (float)Math.Sin(t * Math.PI * 2) * 3.5f * s);
+                }
+                g.DrawLines(pen, pts);
+            }
+            TrayApp.PaintDot(g, mx, my, kit.Accent, kit.AccentInk, s);
+
+            UiKit.Text(g, "WaveCursor", kit.Head, UiKit.Fg, 64 * s, 16 * s);
+            float vx = 64 * s + UiKit.Width(g, "WaveCursor", kit.Head) + 10 * s;
+            UiKit.Text(g, "v" + Version, kit.MonoSmall, UiKit.Dim, vx, 25 * s);
+            UiKit.Text(g, "Changes apply as you make them. Move the pointer around this window to try them.", kit.Small, UiKit.Muted, 65 * s, 46 * s);
+
+            bool paused = hooks.IsPaused();
+            string status = paused ? "paused" : "running";
+            float sw = UiKit.Width(g, status, kit.MonoSmall) + 34 * s;
+            var pill = new RectangleF(1060 * s - sw, 24 * s, sw, 26 * s);
+            UiKit.Fill(g, pill, 13 * s, UiKit.Surface);
+            UiKit.Stroke(g, pill, 13 * s, UiKit.Line, 1);
+            using (var b = new SolidBrush(paused ? UiKit.Dim : kit.Accent)) g.FillEllipse(b, pill.X + 12 * s, pill.Y + 9 * s, 8 * s, 8 * s);
+            UiKit.Text(g, status, kit.MonoSmall, paused ? UiKit.Muted : UiKit.Soft, pill.X + 26 * s, pill.Y + 5 * s);
+
+            // the three panels
+            DrawPanel(g, 20, 344);
+            Caption(g, "theme", 36, 100);
+            Caption(g, "trail", 36, 190);
+            DrawPanel(g, 376, 344);
+            Caption(g, "features", 392, 100);
+            DrawPanel(g, 736, 324);
+            UiKit.Text(g, "wavecursor.ini", kit.Mono, UiKit.Soft, 752 * s, 97 * s);
+            UiKit.TextRight(g, changedCount == 0 ? "all defaults" : changedCount + " changed", kit.MonoSmall, changedCount == 0 ? UiKit.Dim : kit.Accent, 1044 * s, 98 * s);
+
+            // footer
+            UiKit.Text(g, "Ctrl+Alt+  T theme · W trail · X rulers · H readout · M measure · P pause", kit.MonoSmall, UiKit.Dim, 24 * s, 520 * s);
+            UiKit.Text(g, "Double-click the tray icon to come back here.", kit.Small, UiKit.Dim, 24 * s, 538 * s);
+        }
+
+        void DrawPanel(Graphics g, float x, float w)
+        {
+            float s = kit.S;
+            var r = new RectangleF(x * s, 84 * s, w * s, 410 * s);
+            UiKit.Fill(g, r, 12 * s, UiKit.Surface);
+            UiKit.Stroke(g, r, 12 * s, UiKit.Line, 1);
+        }
+
+        void Caption(Graphics g, string text, float x, float y)
+        {
+            UiKit.Text(g, text, kit.MonoSmall, UiKit.Dim, x * kit.S, y * kit.S);
+        }
+    }
+
     static class Program
     {
         static readonly object logLock = new object();
@@ -1964,10 +2877,12 @@ namespace WaveCursorApp
         [STAThread]
         static int Main(string[] args)
         {
+            bool openSettings = false;
             for (int i = 0; i < args.Length; i++)
             {
                 string arg = args[i].TrimStart('-', '/').ToLowerInvariant();
                 if (arg == "exit" || arg == "quit") return Signal(TrayApp.ExitEventName) ? 0 : 1;
+                if (arg == "settings") openSettings = true;
                 if (arg == "demo") return DemoReel.Render(i + 1 < args.Length ? args[i + 1] : "demo-frames");
             }
 
@@ -1977,7 +2892,13 @@ namespace WaveCursorApp
             bool created;
             using (var mutex = new Mutex(true, @"Local\WaveCursorOverlay", out created))
             {
-                if (!created) { Signal(TrayApp.PingEventName); return 0; }
+                if (!created)
+                {
+                    // already running: let that copy bring its settings window to the front
+                    N.AllowSetForegroundWindow(-1);
+                    Signal(TrayApp.PingEventName);
+                    return 0;
+                }
                 AppDomain.CurrentDomain.UnhandledException += delegate (object s, UnhandledExceptionEventArgs e)
                 {
                     Log(e.ExceptionObject as Exception ?? new Exception("unknown error"));
@@ -1986,7 +2907,7 @@ namespace WaveCursorApp
                 Application.ThreadException += delegate (object s, ThreadExceptionEventArgs e) { Log(e.Exception); };
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new TrayApp());
+                Application.Run(new TrayApp(openSettings));
             }
             return 0;
         }

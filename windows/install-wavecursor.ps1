@@ -93,6 +93,7 @@ if (Test-Path $exe) {
   $shell = New-Object -ComObject WScript.Shell
   $s = $shell.CreateShortcut($lnk)
   $s.TargetPath = $exe
+  $s.Arguments = '--settings'
   $s.WorkingDirectory = $dest
   $s.IconLocation = "$exe,0"
   $s.Description = 'Wave trail, spring ring, ripples and rulers for your pointer'
@@ -100,7 +101,7 @@ if (Test-Path $exe) {
   Write-Host 'Added WaveCursor to the Start menu.'
   if (-not $NoOverlay) {
     Start-Process -FilePath $exe -WorkingDirectory $dest
-    Write-Host 'Started the live overlay. Right-click its tray icon for themes, trails and "Start with Windows".'
+    Write-Host 'Started the live overlay. Double-click its tray icon (or open WaveCursor from Start) for settings.'
   }
 } else {
   Write-Host "For the live wave trail, ring, ripples and rulers, build the overlay: powershell -NoProfile -ExecutionPolicy Bypass -File `"$dest\build-overlay.ps1`" -Run -Shortcut"

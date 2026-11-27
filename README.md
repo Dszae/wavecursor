@@ -26,6 +26,7 @@ draws the same effects over every app).
 | Measuring tape | hold Shift | Ctrl+Alt+M |
 | Wraps around buttons, magnetic buttons, text caret, inspector, keystroke echo | ✓ | |
 | Five themes: ocean, synthwave, terminal, ember, mono | ✓ | ✓ |
+| Live settings panel | the playground | settings window |
 | Respects reduced motion | `prefers-reduced-motion` | Windows "Animation effects" |
 
 ## Web
@@ -102,7 +103,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-wavecursor.ps1
 
 This installs for your user only (no admin rights), backs up your current pointers,
 switches to the WaveCursor pointer set, adds WaveCursor to the Start menu and starts the
-overlay. The tray icon's menu has themes, trails, toggles, **Start with Windows** and **Exit**.
+overlay.
+
+**Settings.** Double-click the tray icon, or open WaveCursor from the Start menu, for the
+settings window: theme, trail, trail length, wave height, ring follow and size, and every
+toggle, applied as you change them so you can try them right there. It also shows the
+resulting `wavecursor.ini` with your changes marked. Right-click the tray icon for a quick
+menu with the same options and **Exit**.
+
+![WaveCursor settings window: theme swatches, trail picker, sliders, feature toggles and the live wavecursor.ini](docs/settings.png)
 
 | Keys | Action |
 | --- | --- |
@@ -111,7 +120,7 @@ overlay. The tray icon's menu has themes, trails, toggles, **Start with Windows*
 | Ctrl+Alt+X | rulers and crosshair |
 | Ctrl+Alt+H | coordinate readout |
 | Ctrl+Alt+M | measure from the pointer |
-| Ctrl+Alt+P | pause (or double-click the tray icon) |
+| Ctrl+Alt+P | pause |
 
 **Two parts.** The pointer set (`.cur`/`.ani` files: reticle, I-beam, resize, an
 oscilloscope busy cursor…) works on its own, with no app running. The overlay adds the
@@ -145,8 +154,8 @@ python make_cursors.py                     # draws the pointer set and the app i
 .\build-overlay.ps1 -Run -Shortcut         # compiles WaveCursor.exe into %LOCALAPPDATA%\WaveCursor and starts it
 ```
 
-`WaveCursor.exe --demo <folder>` renders the demo reel above to PNG frames;
-`WaveCursor.exe --exit` closes a running copy.
+`WaveCursor.exe --settings` opens the settings window (starting the app if needed),
+`--exit` closes a running copy, and `--demo <folder>` renders the demo reel above to PNG frames.
 
 ## Repository layout
 

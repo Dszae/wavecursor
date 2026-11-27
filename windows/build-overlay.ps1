@@ -51,6 +51,7 @@ if ($Shortcut) {
   $shell = New-Object -ComObject WScript.Shell
   $s = $shell.CreateShortcut($lnk)
   $s.TargetPath = $exe
+  $s.Arguments = '--settings'
   $s.WorkingDirectory = $dest
   $s.IconLocation = "$exe,0"
   $s.Description = 'Wave trail, spring ring, ripples and rulers for your pointer'

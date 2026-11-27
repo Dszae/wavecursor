@@ -35,11 +35,19 @@ then `.\build-overlay.ps1 -Run -Shortcut`.
 | Ctrl+Alt+X | rulers and crosshair |
 | Ctrl+Alt+H | coordinate readout |
 | Ctrl+Alt+M | start / stop measuring from the pointer |
-| Ctrl+Alt+P | pause (double-clicking the tray icon does the same) |
+| Ctrl+Alt+P | pause |
 
-Right-click the tray icon for the same options, plus *Start with Windows* and *Exit*.
-Settings live in `%LOCALAPPDATA%\WaveCursor\wavecursor.ini`; `trailms`, `ringsize`,
-`smoothing` and `waveamplitude` can be tuned there while the app is closed.
+## Settings
+
+Double-click the tray icon, open WaveCursor from the Start menu, or pick *Settings…* from
+the tray menu. The window has the playground's controls: theme, trail, trail length, wave
+height, ring follow, ring size, the feature toggles, *Start with Windows* and *Pause*. Every
+change applies immediately (the overlay draws over the window, so you see it as you go) and
+is saved to `%LOCALAPPDATA%\WaveCursor\wavecursor.ini`, which the window previews with your
+changes from the defaults marked. *Reset* goes back to the defaults.
+
+Right-click the tray icon for a quick menu with the same options plus *Exit*. The ini file
+can also be edited by hand while the app is closed.
 
 ## Files
 
@@ -52,6 +60,7 @@ Settings live in `%LOCALAPPDATA%\WaveCursor\wavecursor.ini`; `trailms`, `ringsiz
 | `WaveCursor.cs` | the overlay source (C# 5, .NET Framework 4.x, WinForms tray + raw layered windows) |
 | `build-overlay.ps1` | compiles it with the compiler built into Windows (`-Run`, `-Shortcut`, `-OutDir`) |
 
+`WaveCursor.exe --settings` opens the settings window (the Start menu shortcut uses it).
 `WaveCursor.exe --exit` closes a running copy cleanly. `WaveCursor.exe --demo <folder>`
 renders the README animation to PNG frames with the real drawing code.
 
