@@ -14,7 +14,7 @@
 //
 // Build (no SDK needed, uses the .NET Framework compiler that ships with Windows):
 //   %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /optimize+
-//     /r:System.Windows.Forms.dll /r:System.Drawing.dll /win32icon:wavecursor.ico /out:WaveCursor.exe WaveCursor.cs
+//     /r:System.Windows.Forms.dll /r:System.Drawing.dll /win32icon:wavecursor.ico /out:WaveCursor.exe WaveCursor.cs //suiii cristiano goat
 
 using System;
 using System.Collections.Generic;
