@@ -10,7 +10,7 @@ draws the same effects over every app).
 <sub>Rendered frame by frame by the Windows app's own drawing code (`WaveCursor.exe --demo`).
 [MP4 version](docs/demo.mp4)</sub>
 
-**[Try the playground](https://dszae.github.io/wavecursor/)** · [Windows download](https://github.com/Dszae/wavecursor/releases/latest) · [npm](https://www.npmjs.com/package/wave-cursor)
+**[Try the playground](https://dszae.is-a.dev/wavecursor/)** · [Windows download](https://github.com/Dszae/wavecursor/releases/latest) · [npm](https://www.npmjs.com/package/wave-cursor)
 
 ## What it does
 
