@@ -10,7 +10,7 @@ draws the same effects over every app).
 <sub>Rendered frame by frame by the Windows app's own drawing code (`WaveCursor.exe --demo`).
 [MP4 version](docs/demo.mp4)</sub>
 
-**[Try the playground](https://dszae.is-a.dev/wavecursor/)** · [Windows download](https://github.com/Dszae/wavecursor/releases/latest) · [npm](https://www.npmjs.com/package/wave-cursor)
+**[Try the playground](https://dszae.is-a.dev/wavecursor/)** · [Windows download](https://github.com/Dszae/wavecursor/releases/latest)
 
 ## What it does
 
@@ -32,14 +32,13 @@ draws the same effects over every app).
 ## Web
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/wave-cursor@1.0.0/wave-cursor.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/Dszae/wavecursor@v1.1.0/web/wave-cursor.js"></script>
 <script>
   const cursor = WaveCursor.init({ theme: 'ocean', trail: 'wave' });
 </script>
 ```
 
-Or `npm install wave-cursor`, then `const WaveCursor = require('wave-cursor')` (or
-`import WaveCursor from 'wave-cursor'` with a bundler). It's one UMD file; copying
+It's one UMD file, so with a bundler you can `import` or `require` it directly. Copying
 [`web/wave-cursor.js`](web/wave-cursor.js) into your site works just as well.
 
 ### Options

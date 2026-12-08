@@ -5,15 +5,14 @@ click ripples, a coordinate and Ln:Col readout, pixel rulers and a measuring tap
 One file, no dependencies, about 50 KB unminified.
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/wave-cursor@1.0.0/wave-cursor.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/Dszae/wavecursor@v1.1.0/web/wave-cursor.js"></script>
 <script>
   const cursor = WaveCursor.init({ theme: 'ocean', trail: 'wave' });
 </script>
 ```
 
 ```js
-// npm install wave-cursor
-import WaveCursor from 'wave-cursor';
+import WaveCursor from './wave-cursor.js'; // copy the file into your project
 const cursor = WaveCursor.init({ theme: 'synth', crosshair: true });
 cursor.set({ trail: 'glyphs' });
 cursor.on('state', (state) => console.log(state));
